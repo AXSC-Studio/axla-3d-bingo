@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>m5 shot frame</title>
+<style>html,body{margin:0;background:#333}iframe{display:block;border:0;width:390px;height:844px;margin:0 auto}</style></head>
+<body><iframe id="f"></iframe>
+<script>
+// 撮影用：card.html を 390x844 の枠で開く。固定の数字（再現できる）と、#still / #marks / #bingo の状態を入れる。
+//   http://127.0.0.1:8765/tests/m5-frame.html#still   印なし（無料マスだけ）
+//   http://127.0.0.1:8765/tests/m5-frame.html#marks   印が 7 つ（ラインなし）
+//   http://127.0.0.1:8765/tests/m5-frame.html#three   3 つ押した状態
+//   http://127.0.0.1:8765/tests/m5-frame.html#tap    数字のマスを 1 回押した 150ms 後（アニメを止める）
+//   http://127.0.0.1:8765/tests/m5-frame.html#bingo   1 行そろった BINGO! 表示
+const nums = Array.from({ length: 25 }, (_, i) => i === 12 ? 0 : (i % 5) * 15 + 1 + ((i / 5 | 0) * 3 + (i % 5)) % 15);
+const marks = { still: [], marks: [1, 3, 7, 9, 15, 21, 23], three: [1, 8, 15], bingo: [0, 1, 2, 3, 4, 7, 16] }[location.hash.slice(1) || 'still'] || [];
+localStorage.setItem('crush-bingo-card-v1', JSON.stringify({ nums, marks }));
+const fr = document.getElementById('f');
+fr.src = '../card.html';
+// #tap：数字のマスを 1 回押し、スタンプのアニメを 150ms の所で止める（撮影用）
+if (location.hash === '#tap') fr.addEventListener('load', () => setTimeout(() => {
+  const d = fr.contentDocument, c = d.querySelectorAll('.cell')[7]; c.click();
+  d.getAnimations().filter((a) => a.animationName === 'stamp').forEach((a) => { a.pause(); a.currentTime = 150; });
+}, 300));
+</script></body></html>

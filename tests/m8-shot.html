@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><title>m8-shot</title>
+<style>html,body{margin:0;background:#000}iframe{width:1280px;height:720px;border:0;display:block}#msg{position:fixed;right:4px;top:4px;color:#0f0;font:12px monospace;background:#000a}</style></head>
+<body>
+<!-- m8 の見た目確認用。http://127.0.0.1:8765/tests/m8-shot.html?mode=open または ?mode=match
+     index.html を ?ss=1&manual=1 で開き、保存した抽選 12 個の状態で 1 秒進め、Shift+R でポップアップを開く。
+     mode=match は、さらに「リセット」と入力した状態（実行ボタンが有効）。止まった画面を、ブラウザのスクリーンショットで撮る。 -->
+<div id="msg">loading</div><iframe id="f"></iframe>
+<script>
+const mode = new URLSearchParams(location.search).get('mode') || 'open', f = document.getElementById('f'), msg = document.getElementById('msg');
+localStorage.setItem('crush-bingo-paper-v1', JSON.stringify({ v: 1, order: Array.from({ length: 75 }, (_, i) => i + 1), n: 12 }));
+f.src = '../index.html?ss=1&manual=1';
+const wait = setInterval(() => {
+  const w = f.contentWindow; if (!w || !w.__ready) return; clearInterval(wait);
+  for (let s = 0; s < 1; s += 1 / 30) w.__bingo.tick(1 / 30);
+  w.dispatchEvent(new w.KeyboardEvent('keydown', { bubbles: true, code: 'KeyR', key: 'R', shiftKey: true }));
+  if (mode === 'match') { const i = w.document.getElementById('reset-input'); i.value = 'リセット'; i.dispatchEvent(new w.Event('input', { bubbles: true })); }
+  w.__bingo.tick(1 / 30);
+  msg.textContent = 'READY ' + mode; setTimeout(() => { msg.hidden = true; }, 1500);
+}, 200);
+</script></body></html>

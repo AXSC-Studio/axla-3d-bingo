@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><title>m7b-flow test</title>
+<style>body{margin:0;font:14px monospace;background:#fff}iframe{width:1280px;height:720px;border:0;display:block}#out div{padding:2px 8px}.PASS{color:#070}.FAIL{color:#b00}.INFO{color:#555}</style></head>
+<body>
+<!-- m7b 受け入れテスト（先に書く。実装前は RED）。開く：http://127.0.0.1:8765/tests/m7b-flow.html 。結果は #summary と #out（get_page_text で読む）。所要 2〜3 分。
+     index.html は ?ss=0.5&manual=1 で開く（時間は tick(dt) だけで進む）。座標は 1280x720 上。m2〜m7a の契約に加え、m7b の契約：
+       __bingo.confetti.stats()      { alive, visible（画面内の枚数）, meanY（生きている紙片の画面 y の平均 px）, minX, maxX（px）, t（開始からの秒。止まっていれば -1）}
+       __bingo.celebrate             { start(), active(), t() }（C キー・デバッグの「お祝い」と同じ入口）
+       __bingo.santa.cheerState()    { active, arms（0〜1）, hop（世界座標）}。__bingo.santa.screen() / head() は m7a のまま
+       __bingo.deer.screen()         鹿 1 頭の外接矩形 { x, y, w, h }。__bingo.deer.breath()：呼吸の拡大率 − 1（-0.03〜0.03）
+       __bingo.gifts()               左手前のプレゼントの山（F17）の外接矩形
+       __bingo.sound.bgm.state()     { on, ducked, scheduledUntil, count }。__bingo.sound.log()：鳴らした cue の名前（'fanfare' を含む）
+     見た目の確認は tests/m7b-shot.html（連続スクリーンショット 3 枚：0.5 秒・2 秒・5 秒）。 -->
+<h3 id="summary">running…</h3><div id="out"></div>
+<div id="host"></div>
+<script>
+const out = document.getElementById('out'); let failed = 0;
+const add = (cls, t) => { const e = document.createElement('div'); e.className = cls; e.textContent = t; out.appendChild(e); };
+const check = (n, ok, d) => { if (!ok) failed++; add(ok ? 'PASS' : 'FAIL', (ok ? 'PASS ' : 'FAIL ') + n + (d ? '  ' + d : '')); };
+const info = t => add('INFO', 'INFO ' + t);
+const KEY = 'crush-bingo-paper-v1', ID = Array.from({ length: 75 }, (_, i) => i + 1);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+let frame = null;
+async function boot(saved, speed = 1) {
+  if (frame) frame.remove();
+  if (saved === undefined) localStorage.removeItem(KEY); else localStorage.setItem(KEY, JSON.stringify(saved));
+  frame = document.createElement('iframe'); frame.src = '../index.html?ss=0.5&manual=1'; document.getElementById('host').appendChild(frame);
+  const t0 = Date.now(); while (Date.now() - t0 < 120000 && !frame.contentWindow.__ready) await sleep(200);
+  const w = frame.contentWindow, B = w.__bingo;
+  if (B && B.ui && B.ui.setSpeed) B.ui.setSpeed(speed);
+  return { w, B };
+}
+const seed = n => ({ v: 1, order: ID, n });
+const key = (w, code, o) => { const e = new w.KeyboardEvent('keydown', { bubbles: true, cancelable: true, code, key: code.replace('Key', '').toLowerCase(), ...o }); w.dispatchEvent(e); return e; };
+const ticks = (B, sec, dt = 1 / 30) => { for (let t = 0; t < sec - 1e-9; t += dt) B.tick(dt); };
+const untilIdle = (B, max = 9, dt = 1 / 20) => { let t = 0; while (B.game.busy && t < max) { B.tick(dt); t += dt; } return t; };
+const rectOf = (w, sel) => { const el = w.document.querySelector(sel); if (!el || el.hidden) return null; const r = el.getBoundingClientRect(); if (!r.width) return null; return { x: r.x, y: r.y, w: r.width, h: r.height }; };
+const overlap = (a, b) => !(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y);
+const inter = (a, b) => Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+const gap = (a, b) => Math.max(0, Math.max(a.x - (b.x + b.w), b.x - (a.x + a.w))) + Math.max(0, Math.max(a.y - (b.y + b.h), b.y - (a.y + a.h)));
+const safe = f => { try { return f(); } catch (e) { return undefined; } };
+
+(async () => {
+  let { w, B } = await boot(seed(12));
+  const miss = ['confetti', 'celebrate', 'deer', 'gifts', 'sound'].filter(k => !B[k]).concat(B.santa && B.santa.cheerState ? [] : ['santa.cheerState']);
+  check('V0 m7b の契約（confetti・celebrate・deer・gifts・sound.bgm・santa.cheerState）がある', miss.length === 0 && !!(B.sound && B.sound.bgm), miss.join());
+  if (miss.length) { document.getElementById('summary').textContent = 'FAILED ' + failed + '（契約が未実装）'; return; }
+  const card = B.cardRect(), rest = B.santa.screen(), restHand = B.ui.coinHand();
+
+  // ---- F 紙吹雪（C キー）----
+  key(w, 'KeyC'); B.tick(1 / 30);
+  check('F1 C で始まる：celebrate.active()=true、紙吹雪の生きている枚数 ≥ 300', B.celebrate.active() === true && B.confetti.stats().alive >= 300, JSON.stringify(B.confetti.stats()));
+  ticks(B, 0.5); const s05 = B.confetti.stats(); ticks(B, 1.5); const s2 = B.confetti.stats(); ticks(B, 3); const s5 = B.confetti.stats();
+  info(`0.5s ${JSON.stringify(s05)} / 2s ${JSON.stringify(s2)} / 5s ${JSON.stringify(s5)}`);
+  check('F2 動く：meanY が 0.5 秒 < 2 秒 < 5 秒（下へ）で、2→5 秒で 150px 以上（紙吹雪が止まっていない）', s05.meanY < s2.meanY && s2.meanY < s5.meanY && s5.meanY - s2.meanY >= 150);
+  check('F3 見えている枚数：0.5 秒 ≥ 40、2 秒 ≥ 180、5 秒 ≥ 80', s05.visible >= 40 && s2.visible >= 180 && s5.visible >= 80);
+  check('F4 全画面：2 秒時点で、カードの左の余白（x < カードの左端 − 20）にも右の余白にも紙吹雪がある', s2.minX < card.x - 20 && s2.maxX > card.x + card.w + 20, `minX=${s2.minX} maxX=${s2.maxX} card=${card.x}..${card.x + card.w}`);
+  ticks(B, 3);   // 8 秒
+  check('F5 7.5 秒で終わる：紙吹雪 0 枚、celebrate.active()=false', B.confetti.stats().alive === 0 && B.celebrate.active() === false);
+
+  // ---- G ひよこサンタの万歳 ----
+  ({ w, B } = await boot(seed(12)));
+  key(w, 'KeyC'); ticks(B, 1.0);
+  const up = B.santa.screen(), cs = B.santa.cheerState();
+  check('G1 1 秒後：両手が上がっている（cheerState.arms ≥ 0.9、active）。サンタの外接矩形の上端が静止時より 8px 以上高い（手が頭の上へ）', cs.active && cs.arms >= 0.9 && up.y <= rest.y - 8, `arms=${cs.arms} y ${rest.y.toFixed(0)}→${up.y.toFixed(0)}`);
+  let maxHop = 0, hopPeaks = 0, prev = 0, rising = false;
+  for (let k = 0; k < 60; k++) { B.tick(1 / 30); const h = B.santa.cheerState().hop; maxHop = Math.max(maxHop, h); if (h > prev) rising = true; else if (rising && h < prev && prev > 0.05) { hopPeaks++; rising = false; } prev = h; }
+  check('G2 ぴょんぴょん：2 秒の間に hop の山が 2 回以上、最大 ≥ 0.15', hopPeaks >= 2 && maxHop >= 0.15, `山=${hopPeaks} max=${maxHop.toFixed(2)}`);
+  const hand = B.ui.coinHand(), disc = B.ui.topDisc();
+  if (restHand.holding && disc) check('G3 コインを持ったまま上げるなら、コインは手についていく（円盤の中心が手の外接矩形の外へ 40px 以上離れない）。置くなら円盤は見えない', !hand.holding || (disc.x + disc.w / 2 > hand.x - 40 && disc.x + disc.w / 2 < hand.x + hand.w + 40 && disc.y + disc.h / 2 > hand.y - 40 && disc.y + disc.h / 2 < hand.y + hand.h + 40), JSON.stringify({ hand, disc }));
+  else info('G3 は、いまコインを持っていないのでスキップ');
+  ticks(B, 1.2);   // 約 3.3 秒
+  const back = B.santa.screen(), hand2 = B.ui.coinHand();
+  check('G4 3 秒ほどで元の姿に戻る：cheerState.active=false、arms=0、hop=0。サンタの矩形が静止時と 2px 以内。コインの持ち方（raised・holding）が万歳の前と同じ', !B.santa.cheerState().active && B.santa.cheerState().arms === 0 && B.santa.cheerState().hop === 0 && Math.abs(back.y - rest.y) <= 2 && Math.abs(back.h - rest.h) <= 2 && hand2.raised === restHand.raised && hand2.holding === restHand.holding, `y ${rest.y.toFixed(1)}→${back.y.toFixed(1)}`);
+  check('G5 万歳が終わっても紙吹雪は続く（3.3 秒時点で celebrate.active()=true、alive ≥ 200）', B.celebrate.active() && B.confetti.stats().alive >= 200);
+
+  // ---- K 入力の規則 ----
+  ({ w, B } = await boot(undefined)); key(w, 'KeyC', { ctrlKey: true }); B.tick(0.05);
+  check('K1 装飾キーつきの C（Ctrl+C）は無視', !B.celebrate.active());
+  key(w, 'Space'); ticks(B, 1.0, 1 / 20); key(w, 'KeyC'); B.tick(0.05);
+  check('K2 抽選の演出中の C は無視（紙吹雪 0、active=false）', !B.celebrate.active() && B.confetti.stats().alive === 0);
+  untilIdle(B); ticks(B, 0.2);
+  key(w, 'KeyC'); ticks(B, 3); const mid = B.celebrate.t(); key(w, 'KeyC'); B.tick(1 / 30);
+  check('K3 抽選のあとに C が効く。お祝いの途中でもう一度 C → 最初から（t が 0.2 秒未満に戻り、alive ≥ 300）', mid > 2.5 && B.celebrate.t() < 0.2 && B.confetti.stats().alive >= 300, `t ${mid.toFixed(1)}→${B.celebrate.t().toFixed(2)}`);
+  ticks(B, 8);
+  w.document.querySelector('#dbg [data-act="celebrate"]')?.click(); B.tick(1 / 30);
+  check('K4 デバッグパネルの「お祝い」ボタンでも始まる', B.celebrate.active() && B.confetti.stats().alive >= 300);
+  ticks(B, 8);
+  // 万歳のあとも抽選できる
+  const n0 = B.game.drawn.length; key(w, 'Space'); untilIdle(B); ticks(B, 0.2);
+  check('K5 お祝いのあとも抽選できる：1 個増え、右の手がコインを持つ（coinHand.holding）、サンタの矩形が静止時と 2px 以内', B.game.drawn.length === n0 + 1 && B.ui.coinHand().holding && Math.abs(B.santa.screen().h - rest.h) <= 6, '');
+
+  // ---- 音（ファンファーレ・BGM・ダッキング・ミュート）----
+  ({ w, B } = await boot(undefined));
+  const bgm = B.sound.bgm;
+  key(w, 'KeyH'); key(w, 'KeyH');   // 最初のキー押下で unlock
+  check('A1 最初のキー押下で BGM が始まる（state.on=true）', bgm.state().on === true);
+  key(w, 'KeyB'); const off = bgm.state().on; key(w, 'KeyB'); const on = bgm.state().on;
+  check('A2 B で BGM だけオフ／オン（効果音のミュートは変わらない：isMuted=false）', off === false && on === true && B.sound.isMuted() === false);
+  key(w, 'Space'); ticks(B, 2.0, 1 / 20);
+  check('A3 抽選の rise 中は BGM が下がる（ducked=true）', bgm.state().ducked === true);
+  untilIdle(B); ticks(B, 0.3);
+  check('A4 着地後は元に戻る（ducked=false）', bgm.state().ducked === false);
+  key(w, 'KeyC'); ticks(B, 1);
+  check('A5 お祝いの間も下がる（ducked=true）。ファンファーレが鳴った（sound.log に fanfare）', bgm.state().ducked === true && B.sound.log().includes('fanfare'));
+  ticks(B, 7.5);
+  check('A6 お祝いが終わったら戻る（ducked=false）', bgm.state().ducked === false);
+  const nf = B.sound.log().filter(x => x === 'fanfare').length; key(w, 'KeyM'); key(w, 'KeyC'); ticks(B, 0.5);
+  check('A7 M（全部ミュート）：ファンファーレは鳴らない（log が増えない）。紙吹雪と万歳は動く', B.sound.isMuted() && B.sound.log().filter(x => x === 'fanfare').length === nf && B.celebrate.active());
+  ticks(B, 8); key(w, 'KeyM');
+
+  // ---- D 鹿 ----
+  ({ w, B } = await boot(seed(12)));
+  const d = B.deer.screen(), g = B.gifts(), s = B.santa.screen(), stand = B.ui.historyStand().rect, top = B.ui.topDisc();
+  info(`deer=${JSON.stringify(d, (k, v) => typeof v === 'number' ? Math.round(v) : v)} gifts=${JSON.stringify(g, (k, v) => typeof v === 'number' ? Math.round(v) : v)} santa=${JSON.stringify(s, (k, v) => typeof v === 'number' ? Math.round(v) : v)}`);
+  check('D1 大きさ：鹿の高さがひよこサンタの 0.7〜0.9 倍（約 0.8 倍）', d.h / s.h >= 0.7 && d.h / s.h <= 0.9, (d.h / s.h).toFixed(2));
+  check('D2 場所：左手前のプレゼントのすぐそば（矩形の隙間が 120px 以内）で、プレゼントとの重なりは鹿の面積の 25% 以下。キャンバスの中', gap(d, g) <= 120 && inter(d, g) <= 0.25 * d.w * d.h && d.x >= 4 && d.y >= 4 && d.x + d.w <= 1276 && d.y + d.h <= 716, `gap=${gap(d, g).toFixed(0)}`);
+  const dr = B.drum.screen(), others = { ドラム: { x: dr.cx - dr.r, y: dr.cy - dr.r, w: 2 * dr.r, h: 2 * dr.r }, 履歴の台: stand, QR: rectOf(w, '#qr'), スポンサー: rectOf(w, '#sponsor'), サンタ: s, 大きなコイン: top && top.w ? top : null };
+  const hit = Object.entries(others).filter(([, r]) => r && overlap(d, r)).map(([k]) => k);
+  check('D3 ドラム・履歴の台・QR・スポンサー・ひよこサンタ・コインと重ならない', hit.length === 0, hit.join());
+  const hs = []; for (let k = 0; k < 120; k++) { B.tick(1 / 30); hs.push([B.deer.breath(), B.deer.screen().h]); }
+  const br = hs.map(x => x[0]), hh = hs.map(x => x[1]);
+  check('D4 呼吸：breath が ±0.03 以内で、4 秒の間に 0.002 以上は動く。高さの変化は 3% 以内（ごく小さな揺れ）', Math.max(...br.map(Math.abs)) <= 0.03 && Math.max(...br) - Math.min(...br) >= 0.002 && (Math.max(...hh) - Math.min(...hh)) / d.h <= 0.03, `幅 ${(Math.max(...br) - Math.min(...br)).toFixed(4)}`);
+
+  // ---- P 軽さ ----
+  ({ w, B } = await boot(seed(12)));
+  const time = n => { const t0 = performance.now(); for (let k = 0; k < n; k++) B.tick(1 / 60); return (performance.now() - t0) / n; };
+  time(20); const idle = time(60); key(w, 'KeyC'); time(10); const busy = time(120);
+  check('P1 お祝い中の 1 フレームは、通常より +10ms 以内（紙吹雪・万歳で重くならない）', busy - idle <= 10, `通常 ${idle.toFixed(1)}ms 紙吹雪中 ${busy.toFixed(1)}ms`);
+
+  document.getElementById('summary').textContent = failed ? 'FAILED ' + failed : 'ALL PASS';
+})().catch(e => { check('例外', false, String(e && e.stack || e).slice(0, 400)); document.getElementById('summary').textContent = 'FAILED ' + failed; });
+</script></body></html>

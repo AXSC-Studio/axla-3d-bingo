@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>card test (m5)</title>
+<style>body{font:13px/1.4 monospace;margin:8px}iframe{border:0;position:absolute;left:-9999px;top:0}</style></head>
+<body><pre id="out">running…</pre>
+<script>
+// 更新（m5）：名前・New card の検査を消し、見た目・1 画面・押しやすさ・古い保存・振動の検査を足した。
+// http://127.0.0.1:8765/tests/card-test.html を開き、最後の行が「RESULT: PASS」なら合格。
+const out = document.getElementById('out'), lines = []; let failed = 0;
+const check = (n, ok, d) => { lines.push((ok ? 'PASS ' : 'FAIL ') + n + (d !== undefined ? '  ' + d : '')); if (!ok) failed++; };
+const KEY = 'crush-bingo-card-v1';
+const load = (w, h, seed) => new Promise((res) => {
+  const f = document.createElement('iframe'); f.width = w; f.height = h; f.style.width = w + 'px'; f.style.height = h + 'px';
+  f.src = '../card.html'; f.addEventListener('load', () => setTimeout(() => res(f), 150), { once: true });
+  if (seed !== undefined) localStorage.setItem(KEY, seed); else localStorage.removeItem(KEY);
+  document.body.appendChild(f);
+});
+const rgb = (s) => (s.match(/[\d.]+/g) || []).map(Number);
+(async () => {
+  try {
+    // ---- 論理（ロジックは変えない）----
+    let f = await load(390, 844), w = f.contentWindow, d = w.document, k = w.__card;
+    let bad = 0;
+    for (let t = 0; t < 500; t++) {
+      const n = k.newCard(), seen = new Set();
+      for (let i = 0; i < 25; i++) { const col = i % 5; if (i === 12) { if (n[i] !== 0) bad++; continue; } if (n[i] < col * 15 + 1 || n[i] > col * 15 + 15 || seen.has(n[i])) bad++; seen.add(n[i]); }
+    }
+    check('D1 500 枚のカードが正しい（列ごとの範囲・重複なし・真ん中は無料）', bad === 0, 'bad=' + bad);
+    const cells = () => d.querySelectorAll('.cell');
+    const click = (a) => a.forEach((i) => { if (i !== 12) cells()[i].click(); });
+    check('D2a 25 マス', cells().length === 25, cells().length);
+    check('D2b 始めのライン数 0', k.winLines().length === 0);
+    click([0, 1, 2, 3]); check('D2c 5 つ中 4 つではライン 0', k.winLines().length === 0);
+    click([4]); check('D2d 1 行そろうと 1', k.winLines().length === 1);
+    click([6, 18, 24]); check('D2e 行＋斜めで 2', k.winLines().length === 2 && d.getElementById('nLines').textContent.trim() === '2');
+    check('D2f BINGO! が表示される（display ≠ none、文字は BINGO!）', w.getComputedStyle(d.getElementById('banner')).display !== 'none' && /BINGO!/.test(d.getElementById('banner').textContent));
+    cells()[4].click(); check('D2g 1 つ戻すとライン 1（斜めが残る）', k.winLines().length === 1);
+
+    // ---- 振動：ライン数が増えたときだけ ----
+    f.remove(); f = await load(390, 844); w = f.contentWindow; d = w.document; k = w.__card;
+    let vib = 0; Object.defineProperty(w.navigator, 'vibrate', { value: () => { vib++; return true; }, configurable: true });
+    const cs2 = () => d.querySelectorAll('.cell');
+    [0, 1, 2, 3].forEach((i) => cs2()[i].click()); const v0 = vib; cs2()[4].click(); const v1 = vib; cs2()[4].click(); cs2()[4].click();
+    check('D3 振動：ラインが増えたとき 1 回（そろう前 0 回）、増えない操作では鳴らない', v0 === 0 && v1 === 1 && vib === 2, `before=${v0} afterLine=${v1} afterUndoRedo=${vib}（戻して再度そろえた分で 2）`);
+
+    // ---- 保存：再読込で同じ、古い保存（name 付き）も壊れない ----
+    const nums = JSON.stringify(k.state.nums), mk = k.state.marks.length;
+    w.location.reload(); await new Promise((r) => f.addEventListener('load', r, { once: true })); await new Promise((r) => setTimeout(r, 150));
+    check('D4a 再読込でカードと印が同じ', JSON.stringify(f.contentWindow.__card.state.nums) === nums && f.contentWindow.__card.state.marks.length === mk);
+    const oldNums = Array.from({ length: 25 }, (_, i) => i === 12 ? 0 : (i % 5) * 15 + 1 + Math.floor(i / 5));
+    f.remove(); f = await load(390, 844, JSON.stringify({ nums: oldNums, marks: [0, 5, 10, 15], name: 'Haru' })); w = f.contentWindow; d = w.document; k = w.__card;
+    const pressed = [...d.querySelectorAll('.cell')].map((c, i) => c.getAttribute('aria-pressed') === 'true' ? i : -1).filter((i) => i >= 0 && i !== 12);
+    check('D4b 古い保存（name 付き）：同じ数字・印 [0,5,10,15] で開く', JSON.stringify(k.state.nums) === JSON.stringify(oldNums) && JSON.stringify(pressed) === '[0,5,10,15]', JSON.stringify(pressed));
+    d.querySelectorAll('.cell')[20].click();
+    const saved = JSON.parse(localStorage.getItem(KEY));
+    check('D4c 押した後も保存され、壊れない（nums 25 個・marks に 20）', saved.nums.length === 25 && saved.marks.includes(20));
+    check('D4d 壊れた保存（"{"）でも新しいカードで開く', await (async () => { f.remove(); const g = await load(390, 844, '{'); const ok = g.contentWindow.__card && g.contentWindow.__card.state.nums.length === 25; g.remove(); return ok; })());
+    const nums25 = JSON.stringify({ nums: Array.from({ length: 25 }, (_, i) => i + 1) });
+    const nums25n = JSON.stringify({ nums: Array.from({ length: 25 }, (_, i) => i + 1), marks: null });
+    for (const [lbl, raw] of [['marks 欠落', nums25], ['marks null', nums25n]]) {
+      f.remove(); const g = await load(390, 844, raw);
+      check('D4e ' + lbl + ' でも新しいカードで開き、25 マスが出る', g.contentWindow.document.querySelectorAll('#grid button, .cell, [aria-pressed], .free').length >= 24 && Array.isArray(g.contentWindow.__card.state.marks));
+      f = g;
+    }
+
+    // ---- 消す物 ----
+    f = await load(390, 844); w = f.contentWindow; d = w.document; k = w.__card;
+    check('D5a 入力欄・New card・ヒントの要素がない', d.querySelectorAll('input,textarea,select').length === 0 && !/New card|Tap each/.test(d.body.innerText) && d.querySelectorAll('button:not(.cell)').length === 0);
+    const vis = d.body.innerText.replace(/Christmas Bingo|BINGO!/g, '').replace(/\s+/g, '');
+    check('D5b 見える文字は数字のみ（Christmas Bingo と BINGO! を除く）', /^[0-9]*$/.test(vis), JSON.stringify(vis));
+    const R = (sel) => d.querySelector(sel).getBoundingClientRect();
+    check('D5c 通信なし：読み込んだ物は card.html と Google Fonts のみ', w.performance.getEntriesByType('resource').every((e) => /fonts\.(googleapis|gstatic)\.com/.test(e.name) || /^data:/.test(e.name)), w.performance.getEntriesByType('resource').map((e) => e.name.slice(0, 40)).join(' '));
+    check('D5d 軽い：要素数 ≤ 120、canvas・video なし', d.querySelectorAll('*').length <= 120 && d.querySelectorAll('canvas,video').length === 0, d.querySelectorAll('*').length);
+
+    // ---- 見た目（computed style）----
+    const cs = (el, p) => w.getComputedStyle(el, p);
+    const h1 = d.querySelector('h1'), band = [h1, h1.parentElement].find((e) => /212,\s*42,\s*54/.test(cs(e).backgroundColor + cs(e).backgroundImage));
+    check('D6a 見出しは赤い帯（h1 かその親の背景に #d42a36）', !!band);
+    const hc = rgb(cs(h1).color); check('D6b 見出しの文字は金（r≥200, g 160〜210, b≤130）', hc[0] >= 200 && hc[1] >= 160 && hc[1] <= 210 && hc[2] <= 130, cs(h1).color);
+    check('D6c 見出しは Playfair Display の 900', /Playfair/.test(cs(h1).fontFamily) && +cs(h1).fontWeight >= 900, cs(h1).fontFamily.slice(0, 40) + ' ' + cs(h1).fontWeight);
+    const bg = cs(d.body).backgroundImage + cs(d.body).backgroundColor + cs(d.documentElement).backgroundImage + cs(d.documentElement).backgroundColor + (d.querySelector('main') ? cs(d.querySelector('main')).backgroundImage + cs(d.querySelector('main')).backgroundColor : '');
+    check('D6d 地は緑の紙（背景に #0c2a1b = rgb(12, 42, 27) か近い緑）', /rgb\(12,\s*42,\s*27\)|rgb\(1[0-9],\s*4[0-9],\s*[23]\d\)/.test(bg), bg.slice(0, 80));
+    const frame = [d.querySelector('main'), d.body].find((e) => /231,\s*188,\s*90/.test(cs(e).borderImageSource + cs(e).borderColor + cs(e).backgroundImage + cs(e).boxShadow + cs(e, '::before').backgroundImage + cs(e, '::before').borderColor + cs(e, '::before').boxShadow));
+    check('D6e 金の箔の枠（main か body の border/box-shadow/::before に金 #e7bc5a）', !!frame);
+    const free = cells()[12], c0 = cells()[0];
+    check('D7a 無料マスは金のグラデーションの円盤＋星（svg）', /gradient/.test(cs(free).backgroundImage) && cs(free).borderRadius.includes('50%') && !!free.querySelector('svg'), cs(free).backgroundImage.slice(0, 50));
+    check('D7b マスは丸：border-radius 50%、影あり', cs(c0).borderRadius.includes('50%') && cs(c0).boxShadow !== 'none', cs(c0).borderRadius + ' | ' + cs(c0).boxShadow.slice(0, 40));
+    check('D7c マスの縁は金', /231,\s*188,\s*90/.test(cs(c0).borderTopColor));
+    const kinds = new Set([...cells()].filter((c, i) => i !== 12).map((c) => cs(c).backgroundColor + cs(c).backgroundImage)); check('D7d 24 マスは全部同じ象牙色', kinds.size === 1 && [...kinds][0] === 'rgb(251, 231, 176)none', [...kinds].join(' / '));
+    check('D7e マスの数字は Playfair 900', /Playfair/.test(cs(c0).fontFamily) && +cs(c0).fontWeight >= 900);
+    // 押したマス：赤の塗りつぶし＋白い数字
+    const tgt = cells()[1]; tgt.click(); await new Promise((r) => setTimeout(r, 400));
+    check('D8a 押すと赤（#d42a36）で塗りつぶし', cs(tgt).backgroundColor === 'rgb(212, 42, 54)' && cs(tgt).backgroundImage === 'none', cs(tgt).backgroundColor);
+    check('D8b 数字は白', cs(tgt).color === 'rgb(255, 255, 255)', cs(tgt).color);
+    check('D8c 半透明の輪の印（::after）はない', ['none', 'normal'].includes(cs(tgt, '::after').content), cs(tgt, '::after').content);
+    tgt.click(); await new Promise((r) => setTimeout(r, 400));
+    check('D8d もう一度押すと象牙色に戻る', cs(tgt).backgroundColor === 'rgb(251, 231, 176)', cs(tgt).backgroundColor);
+    // ライン成立は赤のまま金の太い縁、BINGO! は見出しの帯の中
+    const top0 = d.querySelector('.grid').getBoundingClientRect().top;
+    [0, 1, 2, 3, 4].forEach((i) => { if (cells()[i].getAttribute('aria-pressed') !== 'true') cells()[i].click(); });
+    await new Promise((r) => setTimeout(r, 600));
+    const wc = cells()[0]; check('D9 ライン成立のマスは赤のまま金の太い縁（≥4px）', wc.classList.contains('win') && cs(wc).backgroundColor === 'rgb(212, 42, 54)' && parseFloat(cs(wc).borderTopWidth) >= 4 && /231,\s*188,\s*90/.test(cs(wc).borderTopColor), cs(wc).borderTopWidth + ' ' + cs(wc).borderTopColor);
+    check('D10 BINGO! は見出しの帯の中に出て、マスは動かない', !!d.querySelector('header #banner') && cs(d.getElementById('banner')).visibility === 'visible' && Math.abs(d.querySelector('.grid').getBoundingClientRect().top - top0) < 0.5);
+
+    // ---- 1 画面・押しやすさ（375x812 / 390x844。BINGO! 表示中でも）----
+    for (const [W, H] of [[375, 812], [390, 844]]) {
+      f.remove(); f = await load(W, H); w = f.contentWindow; d = w.document; k = w.__card;
+      const cl = () => d.querySelectorAll('.cell'); [0, 1, 2, 3, 4, 5, 10].forEach((i) => cl()[i].click()); await new Promise((r) => setTimeout(r, 700));
+      const de = d.documentElement, mn = d.querySelector('main').getBoundingClientRect();
+      check(`E1 ${W}x${H}：縦も横もスクロールしない（BINGO! 表示中）`, de.scrollHeight <= H && de.scrollWidth <= W && d.body.scrollHeight <= H, `scrollH=${de.scrollHeight} scrollW=${de.scrollWidth}`);
+      const rs = [...cl()].map((c) => c.getBoundingClientRect());
+      check(`E2 ${W}x${H}：全マス ≥ 44x44 かつ画面内`, rs.every((r) => r.width >= 44 && r.height >= 44 && r.left >= 0 && r.right <= W && r.top >= 0 && r.bottom <= H), 'min=' + Math.min(...rs.map((r) => Math.min(r.width, r.height))).toFixed(1));
+      const gaps = rs.slice(0, 4).map((r, i) => rs[i + 1].left - r.right); check(`E3 ${W}x${H}：マスの間 ≥ 4px（押し間違いを防ぐ）`, gaps.every((g) => g >= 4), gaps.map((g) => g.toFixed(1)).join(','));
+      const fs = parseFloat(w.getComputedStyle(cl()[1]).fontSize); check(`E4 ${W}x${H}：数字の大きさ ≥ 24px（円盤の幅の 40% 以上）`, fs >= 24 && fs >= rs[1].width * 0.4, fs + 'px / ' + rs[1].width.toFixed(0));
+      const bn = d.getElementById('banner').getBoundingClientRect(); check(`E5 ${W}x${H}：BINGO! が画面内で、マスに隠れ過ぎない（高さ ≥ 28px）`, bn.height >= 28 && bn.bottom <= H && bn.top >= 0, JSON.stringify([bn.top | 0, bn.bottom | 0]));
+      check(`E6 ${W}x${H}：見出しが 1 行で収まる（高さ ≤ 80px）`, d.querySelector('h1').getBoundingClientRect().height <= 80 && d.querySelector('h1').scrollWidth <= d.querySelector('h1').clientWidth + 1, d.querySelector('h1').getBoundingClientRect().height | 0);
+    }
+    // ===== M6 保存データの検証（localStorage）=====
+    // nums＝25 個の整数・真ん中（index 12）は 0・列ごとに 1〜15 / 16〜30 / 31〜45 / 46〜60 / 61〜75 で重複なし。marks＝整数・0〜24・重複なし・12 を含まない。
+    const okNums = (a) => Array.isArray(a) && a.length === 25 && a.every(Number.isInteger) && a[12] === 0 && [0, 1, 2, 3, 4].every((c) => { const col = [0, 1, 2, 3, 4].map((r) => a[r * 5 + c]).filter((_, r) => !(c === 2 && r === 2)); return col.length === (c === 2 ? 4 : 5) && new Set(col).size === col.length && col.every((v) => v >= c * 15 + 1 && v <= c * 15 + 15); });
+    const okMarks = (m) => Array.isArray(m) && m.every((v) => Number.isInteger(v) && v >= 0 && v <= 24 && v !== 12) && new Set(m).size === m.length;
+    const good = Array.from({ length: 25 }, (_, i) => i === 12 ? 0 : (i % 5) * 15 + 1 + Math.floor(i / 5));
+    check('H0 前提：テスト用の正しい nums は検査関数を通る', okNums(good) && !okNums(good.map((v, i) => i === 12 ? 5 : v)));
+    const mut = (fn) => { const a = good.slice(); fn(a); return a; };
+    const badNums = [
+      ['24 個', good.slice(0, 24)], ['26 個', good.concat([1])], ['真ん中が 0 でない', mut((a) => { a[12] = 38; })], ['小数 3.5', mut((a) => { a[0] = 3.5; })],
+      ['文字列 "5"', mut((a) => { a[0] = '5'; })], ['null を含む', mut((a) => { a[7] = null; })], ['B 列に 16', mut((a) => { a[0] = 16; })], ['O 列に 60', mut((a) => { a[4] = 60; })],
+      ['0 が列の中に', mut((a) => { a[5] = 0; })], ['76', mut((a) => { a[24] = 76; })], ['負の数', mut((a) => { a[1] = -3; })], ['同じ列に重複', mut((a) => { a[5] = a[0]; })],
+      ['N 列（真ん中の列）に重複', mut((a) => { a[7] = a[2]; })], ['オブジェクト', { 0: 1 }], ['数字ではなく文字列', 'abc'], ['NaN（JSON では null）', mut((a) => { a[3] = NaN; })],
+    ];
+    for (const [lbl, nums] of badNums) {
+      f.remove(); f = await load(390, 844, JSON.stringify({ nums, marks: [1, 2] })); w = f.contentWindow; k = w.__card;
+      const sv = JSON.parse(localStorage.getItem(KEY) || 'null'), shown = Array.from(f.contentDocument.querySelectorAll('.cell')).map((c, i) => i === 12 ? 0 : +c.textContent);
+      check('H1 不正な nums（' + lbl + '）：新しいカードで開く（検査を通る・marks は空・画面の数字も同じ）', okNums(k.state.nums) && k.state.marks.length === 0 && JSON.stringify(shown) === JSON.stringify(k.state.nums), JSON.stringify(k.state.nums).slice(0, 30));
+    }
+    const badMarks = [
+      ['範囲外 25 と -1 を含む', [0, 25, -1, 5], [0, 5]], ['12（無料マス）を含む', [12, 3], [3]], ['重複', [4, 4, 9, 4], [4, 9]], ['小数・文字列・null を含む', [2, 2.5, '7', null, 8], [2, 8]],
+      ['marks が配列でない（オブジェクト）', { a: 1 }, []], ['marks が欠落', undefined, []], ['marks が null', null, []], ['marks が数', 7, []],
+    ];
+    for (const [lbl, marks, want] of badMarks) {
+      f.remove(); f = await load(390, 844, JSON.stringify({ nums: good, marks })); w = f.contentWindow; k = w.__card;
+      const pr = Array.from(f.contentDocument.querySelectorAll('.cell')).map((c, i) => c.getAttribute('aria-pressed') === 'true' && i !== 12 ? i : -1).filter((i) => i >= 0);
+      check('H2 不正な marks（' + lbl + '）：nums はそのまま、marks だけ正規化（正しい物だけ残す）', JSON.stringify(k.state.nums) === JSON.stringify(good) && okMarks(k.state.marks) && JSON.stringify(k.state.marks.slice().sort((a, b) => a - b)) === JSON.stringify(want) && JSON.stringify(pr) === JSON.stringify(want), JSON.stringify(k.state.marks));
+    }
+    f.remove(); f = await load(390, 844, JSON.stringify({ nums: good, marks: [0, 5, 10, 24] })); w = f.contentWindow; k = w.__card;
+    check('H3 正しい保存はそのまま開く（nums・marks が変わらない）', JSON.stringify(k.state.nums) === JSON.stringify(good) && JSON.stringify(k.state.marks) === '[0,5,10,24]');
+    f.remove(); f = await load(390, 844, JSON.stringify({ nums: good, marks: [0, 25, 5, 5] })); w = f.contentWindow; k = w.__card; f.contentDocument.querySelectorAll('.cell')[20].click();
+    check('H4 正規化した後に押しても保存が壊れない（保存の marks が検査を通り、20 を含み、25 を含まない）', (() => { const s = JSON.parse(localStorage.getItem(KEY)); return okNums(s.nums) && okMarks(s.marks) && s.marks.includes(20) && !s.marks.includes(25); })());
+    f.remove(); f = await load(390, 844, '[1,2,3]'); k = f.contentWindow.__card;
+    check('H5 保存が配列・数・"null" でも新しいカードで開く', okNums(k.state.nums) && okMarks(k.state.marks));
+    // 新しいカードの保存：不正を直したものが保存される（次の再読込で同じカード）
+    f.remove(); f = await load(390, 844, JSON.stringify({ nums: good.slice(0, 24), marks: [] })); w = f.contentWindow; k = w.__card; const gen = JSON.stringify(k.state.nums); f.contentDocument.querySelectorAll('.cell')[1].click();
+    w.location.reload(); await new Promise((r) => f.addEventListener('load', r, { once: true })); await new Promise((r) => setTimeout(r, 150));
+    check('H6 作り直したカードは 1 回押すと保存され、再読込で同じカード・同じ印', JSON.stringify(f.contentWindow.__card.state.nums) === gen && f.contentWindow.__card.state.marks.includes(1));
+
+    // ===== M6 横向きでも 1 画面（BINGO! 表示中でも）。縦向きの見た目は変えない =====
+    for (const [W, H] of [[844, 390], [812, 375], [667, 375]]) {
+      f.remove(); f = await load(W, H); w = f.contentWindow; d = w.document;
+      const cl = () => d.querySelectorAll('.cell'); [0, 1, 2, 3, 4, 5, 10].forEach((i) => cl()[i].click()); await new Promise((r) => setTimeout(r, 700));
+      const de = d.documentElement, rs = [...cl()].map((c) => c.getBoundingClientRect());
+      check(`L1 ${W}x${H}（横向き）：縦も横もスクロールしない（BINGO! 表示中）`, de.scrollHeight <= H && de.scrollWidth <= W && d.body.scrollHeight <= H, `scrollH=${de.scrollHeight} scrollW=${de.scrollWidth}`);
+      check(`L2 ${W}x${H}：25 マスすべてが画面の中に完全に入る`, rs.length === 25 && rs.every((r) => r.left >= 0 && r.right <= W && r.top >= 0 && r.bottom <= H), 'maxBottom=' + Math.max(...rs.map((r) => r.bottom)).toFixed(1));
+      check(`L3 ${W}x${H}：マスは円（幅＝高さ ±1px）で、小さくなり過ぎない（≥ 36px）、マスの間 ≥ 3px`, rs.every((r) => Math.abs(r.width - r.height) <= 1 && r.width >= 36) && rs[1].left - rs[0].right >= 3 && rs[5].top - rs[0].bottom >= 3, 'min=' + Math.min(...rs.map((r) => r.width)).toFixed(1));
+      const bn = d.getElementById('banner').getBoundingClientRect(), hd = d.querySelector('h1').getBoundingClientRect();
+      check(`L4 ${W}x${H}：BINGO! が画面内（高さ ≥ 24px）、見出しが画面内、見出しとライン数が 1 行`, bn.height >= 24 && bn.bottom <= H && bn.top >= 0 && hd.top >= 0 && hd.height <= 60 && getComputedStyle(d.getElementById('nLines')).display !== 'none', JSON.stringify([bn.top | 0, bn.bottom | 0, hd.top | 0]));
+      const bl = d.querySelector('main').getBoundingClientRect(); check(`L5 ${W}x${H}：カードの枠（main）全体が画面内`, bl.top >= 0 && bl.bottom <= H && bl.left >= 0 && bl.right <= W, JSON.stringify([bl.top | 0, bl.bottom | 0]));
+    }
+    // 縦向きは変えない：M5 のマスの大きさ（390→60.8、375→57.8、360→54.8、320→46.8）と、最小タップ領域 44px
+    for (const [W, H, c] of [[390, 844, 60.8], [375, 812, 57.8], [360, 640, 54.8], [320, 568, 46.8]]) {
+      f.remove(); f = await load(W, H); d = f.contentWindow.document;
+      const r = d.querySelector('.cell').getBoundingClientRect(), all = [...d.querySelectorAll('.cell')].map((x) => x.getBoundingClientRect());
+      check(`P1 ${W}x${H}（縦向き）：マスの大きさが M5 のまま（${c}px ±0.5）で、全マス ≥ 44px・スクロールなし`, Math.abs(r.width - c) <= 0.5 && all.every((q) => q.width >= 44 && q.height >= 44) && d.documentElement.scrollHeight <= H, r.width.toFixed(2));
+    }
+    // ひよこサンタを置く場合の制約（置かなくてもよい）
+    const imgs = [...d.querySelectorAll('img')]; check('F1 画像を置く場合は data: URI のみ（外部ファイルなし）', imgs.every((i) => /^data:/.test(i.getAttribute('src'))), imgs.length + ' imgs');
+    f.remove();
+  } catch (e) { check('EXC 例外なく最後まで走った', false, String(e && e.stack || e).slice(0, 300)); }
+  lines.push('RESULT: ' + (failed ? 'FAIL ' + failed : 'PASS'));
+  out.textContent = lines.join('\n'); localStorage.removeItem(KEY);
+})();
+</script></body></html>

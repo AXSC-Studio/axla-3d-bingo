@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><title>m6-flow test</title>
+<style>body{margin:0;font:14px monospace;background:#fff}iframe{width:1280px;height:720px;border:0;display:block}#out div{padding:2px 8px}.PASS{color:#070}.FAIL{color:#b00}</style></head>
+<body>
+<!-- m6 受け入れテスト（先に書く。実装前は RED）。開く：http://127.0.0.1:8765/tests/m6-flow.html 。結果は #summary と #out（get_page_text で読む）。所要は 2〜4 分。
+     index.html は ?ss=0.5&manual=1 で開く（時間は tick(dt) だけで進む）。m2〜m4 の契約（game, ui, tick, #dbg [data-act]）に加え、m6 の契約：
+       #qr（Q キーで開閉。既定は hidden）：中に <canvas>（QR）と、URL の文字列だけの要素。パネルは緑の紙＋金の縁。
+       window.__bingo.qr = { isOpen(), layout() }   layout() → { version, size, quiet, px }（quiet＝余白のモジュール数、px＝canvas の 1 モジュールの画素数。canvas.width === (size + 2*quiet) * px）
+       window.__bingo.sound = js/sound.js の createSound() の戻り値（isMuted, toggleMute, log, last, ctxState …）
+       #dbg [data-act="mute"]：ボタン。文字に「オン」（音が出る）か「オフ」（ミュート中）を含む。押すと切り替わる。
+     決めたこと（人間ゲート）：QR が開いている間は H（全体表）・Space・クリックを無視。抽選中・全体表が開いている間は Q を無視。ミュートの状態は保存しない（再読み込みでオン）。 -->
+<h3 id="summary">running…</h3><div id="out"></div>
+<div id="host"></div>
+<script>
+const out = document.getElementById('out'); let failed = 0;
+const check = (n, ok, d) => { if (!ok) failed++; const e = document.createElement('div'); e.className = ok ? 'PASS' : 'FAIL'; e.textContent = (ok ? 'PASS ' : 'FAIL ') + n + (d ? '  ' + d : ''); out.appendChild(e); };
+const KEY = 'crush-bingo-paper-v1', ID = Array.from({ length: 75 }, (_, i) => i + 1);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+let frame = null, errs = 0;
+async function boot(saved, speed = 0.25) {
+  if (frame) frame.remove();
+  if (saved === undefined) localStorage.removeItem(KEY); else localStorage.setItem(KEY, typeof saved === 'string' ? saved : JSON.stringify(saved));
+  frame = document.createElement('iframe'); frame.src = '../index.html?ss=0.5&manual=1'; document.getElementById('host').appendChild(frame);
+  const t0 = Date.now(); while (Date.now() - t0 < 120000 && !frame.contentWindow.__ready) await sleep(200);
+  const w = frame.contentWindow, B = w.__bingo;
+  w.addEventListener('error', () => { errs++; });
+  if (B && B.ui && B.ui.setSpeed) B.ui.setSpeed(speed);
+  return { w, B };
+}
+const seed = n => ({ v: 1, order: ID, n });
+const key = (w, type, o) => { const e = new w.KeyboardEvent(type, { bubbles: true, cancelable: true, ...o }); w.dispatchEvent(e); return e; };
+const press = (w, code, k, o = {}) => key(w, 'keydown', { code, key: k, ...o });
+const space = w => press(w, 'Space', ' '), mKey = (w, o) => press(w, 'KeyM', 'm', o), hKey = w => press(w, 'KeyH', 'h'), dKey = w => press(w, 'KeyD', 'd');
+const esc = w => press(w, 'Escape', 'Escape'), back = w => press(w, 'Backspace', 'Backspace');
+const click = w => w.document.getElementById('gl').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+const ticks = (B, sec, dt = 1 / 20) => { for (let t = 0; t < sec - 1e-9; t += dt) B.tick(dt); };
+const untilIdle = (B, max = 9, dt = 1 / 20) => { let t = 0; while (B.game.busy && t < max) { B.tick(dt); t += dt; } return t; };
+const med = a => a.slice().sort((x, y) => x - y)[a.length >> 1];
+const cs = el => el.ownerDocument.defaultView.getComputedStyle(el);
+const vis = el => { if (!el || el.hidden) return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && cs(el).visibility !== 'hidden' && cs(el).display !== 'none'; };
+const norm = s => s.replace(/\s+/g, ' ').trim();
+
+(async () => {
+  let { w, B } = await boot(seed(12));
+  const ok0 = !!(B && B.sound && B.sound.log && B.sound.isMuted && B.sound.toggleMute && B.sound.last && B.sound.ctxState);
+  check('V0 m6 の契約（__bingo.sound.log/isMuted/toggleMute/last/ctxState）がある', ok0);
+  if (!ok0) { document.getElementById('summary').textContent = 'FAILED ' + failed; return; }
+
+  // （QR の開閉・位置・見た目のテストは、QR が常に左上にある仕様（m7a）に変わったため削除。見た目は m7a-flow、符号は m6-qr.test.mjs が見る）
+
+  // ===== 4 効果音：既定・unlock・ミュート =====
+  {
+    ({ w, B } = await boot(seed(20), 1));
+    const S = B.sound;
+    check('S1 既定はオン（isMuted() が false）。まだ入力がないので AudioContext は作られていない（ctxState() が null）', S.isMuted() === false && S.ctxState() === null && S.log().length === 0);
+    dKey(w);
+    check('S2 最初のキー押下（D）で unlock：AudioContext ができる（ctxState() が null でない）', S.ctxState() !== null, String(S.ctxState()));
+    dKey(w);
+    const dbg = w.document.querySelector('#dbg [data-act="mute"]');
+    check('S3 デバッグパネルに [data-act="mute"] があり、文字に「オン」を含む（「オフ」は含まない）', !!dbg && /オン/.test(dbg.textContent) && !/オフ/.test(dbg.textContent), dbg && dbg.textContent);
+    // 抽選の cue：rise → hold → land が、演出の段階どおりに 1 回ずつ
+    space(w);
+    check('S4a 抽選を始めた瞬間に rise が 1 回、長さは rise の秒数（2.9 秒 ±0.15。速さ 1x）', S.log().join() === 'rise' && S.last().cue === 'rise' && Math.abs(S.last().duration - 2.9) <= 0.15, JSON.stringify(S.last()));
+    let t = 0, seenHold = -1, seenLand = -1;
+    while (B.game.busy && t < 9) { B.tick(1 / 20); t += 1 / 20; if (seenHold < 0 && B.ui.phase() === 'hold') seenHold = S.log().length; }
+    check('S4b hold の段階に入ったとき、hold が鳴っている（log は rise,hold）', seenHold === 2, 'log=' + S.log().join());
+    check('S4c 演出が終わる（fly の終わり）までに land が 1 回だけ。全体で rise,hold,land（毎フレームは鳴らさない）', S.log().join() === 'rise,hold,land', S.log().join());
+    ticks(B, 1); check('S4d 静止中は何も増えない（log は 3 件のまま）', S.log().length === 3);
+    const n0 = B.game.drawn.length; back(w);
+    check('S5a 取り消し（Backspace）で undo が 1 回', B.game.drawn.length === n0 - 1 && S.log().slice(3).join() === 'undo', S.log().join());
+    const l1 = S.log().length;
+    w.document.querySelector('#dbg [data-act="to30"]').click(); w.document.querySelector('#dbg [data-act="reset"]').click();
+    { const i = w.document.getElementById('reset-input'); i.value = 'リセット'; i.dispatchEvent(new w.Event('input', { bubbles: true })); w.document.getElementById('reset-run').click(); }   // 確認のポップアップで「リセット」と入力して実行
+    check('S5b リセット（デバッグの reset→確認で実行）で reset が 1 回', S.log().slice(l1).filter(c => c === 'reset').length === 1 && B.game.drawn.length === 0, S.log().slice(l1).join());
+    const l2 = S.log().length; back(w);
+    check('S5c 取り消せないとき（0 個）は undo の音も鳴らさない', S.log().length === l2);
+    // ミュート
+    const L0 = S.log().length;
+    mKey(w);
+    check('S6a M でミュート（isMuted() が true）。デバッグパネルの文字に「オフ」を含む', S.isMuted() === true && /オフ/.test(dbg.textContent) && !/オン/.test(dbg.textContent), dbg.textContent);
+    space(w); untilIdle(B);
+    check('S6b ミュート中は抽選しても cue が 1 つも増えない（抽選は普通に進む）', S.log().length === L0 && B.game.drawn.length === 1, 'log+' + (S.log().length - L0));
+    mKey(w, { ctrlKey: true }); mKey(w, { repeat: true });
+    check('S6c Ctrl+M・キーの repeat は無視（ミュートのまま）', S.isMuted() === true);
+    mKey(w); space(w); untilIdle(B);
+    check('S6d もう一度 M でオンに戻り、次の抽選で rise,hold,land が鳴る', S.isMuted() === false && /オン/.test(dbg.textContent) && S.log().slice(L0).join() === 'rise,hold,land', S.log().slice(L0).join());
+    dbg.click();
+    check('S6e デバッグパネルのボタンでも切り替わる（オン→ミュート）', S.isMuted() === true && /オフ/.test(dbg.textContent)); dbg.click();
+    // 画面の隅に何も出さない（数字のみの原則）：デバッグパネルが閉じているとき、音に関する表示がない
+    const stage = w.document.getElementById('stage');
+    const sus = [...stage.querySelectorAll('*')].filter(e => !e.closest('#dbg') && vis(e)).filter(e => /音|ミュート|mute|sound|speaker|♪|♫|🔇|🔊|オン|オフ/i.test([...e.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join('') + ' ' + e.id + ' ' + e.className + ' ' + (e.getAttribute('aria-label') || '') + ' ' + (e.title || '')));
+    check('S7 デバッグパネルを閉じているとき、画面に音・ミュートの表示（文字・アイコン・id/class）が一つもない', w.document.getElementById('dbg').hidden && sus.length === 0, sus.map(e => e.tagName + '#' + e.id).join());
+    const hudText = norm(w.document.getElementById('hud').innerText).replace(/Sponsor|DONUTS|KOTA/g, '').replace(/[0-9\s/]/g, '');
+    check('S8 画面の文字は数字と「/」だけのまま（#hud の見える文字。例外：スポンサー表示）', hudText === '', JSON.stringify(hudText));
+    // 速さ 0.25x（デバッグ）では音を鳴らさない
+    const L1 = S.log().length; B.ui.setSpeed(0.25); space(w); untilIdle(B);
+    check('S9 演出の速さ 0.25x では cue を 1 つも鳴らさない（抽選は進む）', S.log().length === L1 && B.ui.speed() === 0.25, 'log+' + (S.log().length - L1));
+    B.ui.setSpeed(1);
+  }
+  // 最初のクリックでも unlock
+  {
+    ({ w, B } = await boot(seed(3), 1));
+    check('C0 前提：入力の前は AudioContext なし', B.sound.ctxState() === null);
+    click(w);
+    check('C1 最初のクリックで unlock（AudioContext ができ、その抽選の rise が鳴る）', B.sound.ctxState() !== null && B.sound.log().join() === 'rise', String(B.sound.ctxState()) + ' ' + B.sound.log().join());
+    untilIdle(B);
+  }
+
+  // ===== 5 CPU 時間（M4 の基準と同じ。音を有効にした状態で悪化していない）=====
+  {
+    ({ w, B } = await boot(seed(20), 1));
+    dKey(w); dKey(w);
+    const run = (n, dt) => { const a = []; for (let i = 0; i < n; i++) { const t = performance.now(); B.tick(dt); a.push(performance.now() - t); } return a; };
+    const idle = Math.min(...[0, 1, 2].map(() => med(run(40, 1 / 60))));
+    const draws = [], starts = [];
+    for (let r = 0; r < 3; r++) { const t0 = performance.now(); space(w); starts.push(performance.now() - t0); const a = []; let g = 0; while (B.game.busy && g < 300) { a.push(...run(1, 1 / 20)); g++; } draws.push(med(a)); }
+    const draw = Math.min(...draws);
+    check('Z0 音が実際に鳴る設定のまま測っている（3 回の抽選で log は rise,hold,land ×3）', B.sound.isMuted() === false && B.sound.log().join() === 'rise,hold,land,rise,hold,land,rise,hold,land', B.sound.log().length + '件');
+    check('Z1 静止時のフレームの CPU 時間（中央値の最小）≤ 7.3ms（m4 と同じ基準）', idle <= 7.3, idle.toFixed(2) + 'ms');
+    check('Z2 抽選中のフレームの CPU 時間（中央値の最小）≤ 9.2ms（m4 と同じ基準）', draw <= 9.2, draw.toFixed(2) + 'ms');
+    check('Z3 抽選を始める入力（Space）の処理（rise の音の予約を含む）の 2 回目以降 ≤ 12ms（描画を止めない）', Math.min(starts[1], starts[2]) <= 12, starts.map(x => x.toFixed(1)).join(','));
+    // ミュート時との差
+    mKey(w); const dm = []; for (let r = 0; r < 2; r++) { space(w); const a = []; let g = 0; while (B.game.busy && g < 300) { a.push(...run(1, 1 / 20)); g++; } dm.push(med(a)); } mKey(w);
+    check('Z4 音あり と ミュートの抽選中フレーム時間の差 ≤ 0.8ms（音の処理が描画に響かない）', draw - Math.min(...dm) <= 0.8, '差=' + (draw - Math.min(...dm)).toFixed(2) + 'ms');
+    check('Z5 エラーなし（開始から最後まで window の error が 0）', errs === 0, 'errors=' + errs);
+  }
+  document.getElementById('summary').textContent = failed ? 'FAILED ' + failed : 'ALL PASSED';
+})().catch(e => { check('X0 例外なし', false, String(e && e.stack || e)); document.getElementById('summary').textContent = 'FAILED ' + failed; });
+</script></body></html>

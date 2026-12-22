@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><title>m1-render test</title>
+<style>body{margin:0;font:14px monospace;background:#fff}iframe{width:1280px;height:720px;border:0;display:block}#out div{padding:2px 8px}.PASS{color:#070}.FAIL{color:#b00}</style></head>
+<body>
+<!-- m1 描画の自動検査。開く：http://127.0.0.1:8765/tests/m1-render.html?ss=0.5 。結果は #out と #summary に出る（read_page / get_page_text で読む）。
+     契約：index.html が window.__bingo = { world, discs, drum:{ screen() }, tick(dt) } を出す（__ready の後）。
+       world  = createDiscWorld の戻り値。discs = InstancedMesh（count 75、見える） 。
+       drum.screen() = 1280x720 のキャンバス上の { cx, cy, r }（ドラムの外周の円、px）。
+       tick(dt) = world.step と描画を 1 回。 -->
+<iframe id="f" src="../index.html"></iframe>
+<h3 id="summary">running…</h3><div id="out"></div>
+<script>
+const out = document.getElementById('out'); let failed = 0;
+const check = (n, ok, d) => { if (!ok) failed++; const e = document.createElement('div'); e.className = ok ? 'PASS' : 'FAIL'; e.textContent = (ok ? 'PASS ' : 'FAIL ') + n + (d ? '  ' + d : ''); out.appendChild(e); };
+const f = document.getElementById('f');
+(async () => {
+  const t0 = Date.now();
+  while (Date.now() - t0 < 120000 && !(f.contentWindow.__ready)) await new Promise(r => setTimeout(r, 200));
+  const w = f.contentWindow, B = w.__bingo;
+  check('R1 index.html が起動（__ready）', !!w.__ready);
+  check('R2 window.__bingo が出ている（world, discs, drum.screen, tick）', !!(B && B.world && B.discs && B.drum?.screen && B.tick));
+  if (!B) { document.getElementById('summary').textContent = 'FAILED ' + (failed); return; }
+  check('R3 円盤が 75 枚（InstancedMesh.count === 75）', B.discs.count === 75 && B.world.discs.length === 75);
+  const s = B.drum.screen();
+  check('R4 ドラムが画面の中心付近：|cx−640| ≤ 60、cy が 300〜420', Math.abs(s.cx - 640) <= 60 && s.cy >= 300 && s.cy <= 420, JSON.stringify(s));
+  check('R5 ドラムが大きい：半径 ≥ 190px かつ ≤ 330px（1280x720）', s.r >= 190 && s.r <= 330, 'r=' + s.r);
+  const doc = f.contentDocument;
+  const txt = doc.body.innerText;
+  check('R6 画面の文字は帯の「Christmas Bingo」と数字のみ（B-I-N-G-O・他社商標 なし）', !/Sim[C]ity/i.test(txt) && !/\bB\W*I\W*N\W*G\W*O\b/.test(txt.replace(/Christmas Bingo/gi, '')));
+  // 30fps 目安：step+render の平均 CPU 時間
+  B.world.setDrumSpin(0.5);
+  for (let i = 0; i < 20; i++) B.tick(1 / 60);
+  const t1 = performance.now(); for (let i = 0; i < 60; i++) B.tick(1 / 60); const ms = (performance.now() - t1) / 60;
+  check('R7 1 フレームの CPU 時間（step+render）平均 < 25ms', ms < 25, ms.toFixed(1) + 'ms');
+  let maxOut = -1e9; for (let i = 0; i < 600; i++) { B.world.step(1 / 120); for (const d of B.world.discs) if (!d.out) maxOut = Math.max(maxOut, Math.hypot(d.x, d.y) + B.world.discRadius - B.world.drumRadius); }
+  check('R8 描画ページでも漏れない（5 秒、はみ出し ≤ 0.02R）', maxOut <= 0.02 * B.world.drumRadius, 'max=' + maxOut.toFixed(4));
+  document.getElementById('summary').textContent = failed ? 'FAILED ' + failed : 'ALL PASSED';
+})().catch(e => { check('R0 例外なし', false, String(e)); document.getElementById('summary').textContent = 'FAILED ' + failed; });
+</script></body></html>

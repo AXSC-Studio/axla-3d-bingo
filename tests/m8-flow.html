@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><title>m8-flow test</title>
+<style>body{margin:0;font:14px monospace;background:#fff}iframe{width:1280px;height:720px;border:0;display:block}#out div{padding:2px 8px}.PASS{color:#070}.FAIL{color:#b00}</style></head>
+<body>
+<!-- m8 リセットのポップアップの自動検査。開く：http://127.0.0.1:8765/tests/m8-flow.html 。結果は #summary と #out（get_page_text で読む）。実行は 1〜2 分。
+     index.html は ?ss=0.5&manual=1 で開く（時間は tick(dt) だけで進む）。
+     契約（DOM。js/reset.js が #hud の中に作る）：
+       #reset            ポップアップ。閉じている間は hidden 属性（display:none）。開くと中央付近に出る
+       #reset-msg        文：「全部の記録を消します（出た数字 N 個）」と「確認のため『リセット』と入力してください」
+       input#reset-input 入力欄。開いたら空で、フォーカスが入る
+       button#reset-run  実行。入力が全角カタカナ「リセット」と完全一致するときだけ有効（disabled が外れる）
+       button#reset-cancel キャンセル
+     契約（__bingo）：ui.resetOpen() = ポップアップが開いているか。ほかは m2〜m7 のまま（game, world, ui.topDiscText, ui.historyNumbers, sound, celebrate.active）。
+     入力：キーは window へ KeyboardEvent、入力欄の中のキーは input へ（bubbles）。値は input.value を入れて 'input' イベント。 -->
+<h3 id="summary">running…</h3><div id="out"></div>
+<div id="host"></div>
+<script>
+const out = document.getElementById('out'); let failed = 0;
+const check = (n, ok, d) => { if (!ok) failed++; const e = document.createElement('div'); e.className = ok ? 'PASS' : 'FAIL'; e.textContent = (ok ? 'PASS ' : 'FAIL ') + n + (d ? '  ' + d : ''); out.appendChild(e); };
+const KEY = 'crush-bingo-paper-v1', ID = Array.from({ length: 75 }, (_, i) => i + 1);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+let frame = null;
+async function boot(saved) {
+  if (frame) frame.remove();
+  if (saved === undefined) localStorage.removeItem(KEY); else localStorage.setItem(KEY, JSON.stringify(saved));
+  frame = document.createElement('iframe'); frame.src = '../index.html?ss=0.5&manual=1'; document.getElementById('host').appendChild(frame);
+  const t0 = Date.now(); while (Date.now() - t0 < 120000 && !(frame.contentWindow.__ready)) await sleep(200);
+  const w = frame.contentWindow; return { w, B: w.__bingo, d: w.document };
+}
+const seed = n => ({ v: 1, order: ID, n });
+const key = (w, type, o, target) => { const ev = new w.KeyboardEvent(type, { bubbles: true, cancelable: true, ...o }); (target || w).dispatchEvent(ev); return ev; };
+const space = (w, t) => key(w, 'keydown', { code: 'Space', key: ' ' }, t);
+const shiftR = w => key(w, 'keydown', { code: 'KeyR', key: 'R', shiftKey: true });
+const click = w => w.document.getElementById('gl').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+const ticks = (B, sec, dt = 1 / 20) => { for (let t = 0; t < sec - 1e-9; t += dt) B.tick(dt); };
+const untilIdle = (B, max = 9, dt = 1 / 20) => { let t = 0; while (B.game.busy && t < max) { B.tick(dt); t += dt; } return t; };
+const outs = B => B.world.discs.filter(d => d.out && !d.ejecting).length;
+const el = (d, id) => d.getElementById(id);
+const type = (w, d, v) => { const i = el(d, 'reset-input'); i.value = v; i.dispatchEvent(new w.Event('input', { bubbles: true })); };
+const runOk = d => { const b = el(d, 'reset-run'); return !!b && !b.disabled; };
+const isOpen = (w, d) => !!el(d, 'reset') && !el(d, 'reset').hidden && w.getComputedStyle(el(d, 'reset')).display !== 'none';
+const saved = () => JSON.parse(localStorage.getItem(KEY));
+
+(async () => {
+  // ===== 1 開く =====
+  let { w, B, d } = await boot(seed(6));
+  check('R0 起動し、window.__bingo.ui.resetOpen がある。#reset は閉じていて、画面に文字を足していない（innerText に日本語・「リセット」が無い）', typeof B.ui.resetOpen === 'function' && B.ui.resetOpen() === false && !isOpen(w, d) && !/リセット|全部の記録/.test(d.body.innerText));
+  if (typeof B.ui.resetOpen !== 'function') { document.getElementById('summary').textContent = 'FAILED ' + failed; return; }
+  key(w, 'keydown', { code: 'KeyR', key: 'R', shiftKey: true, repeat: true });
+  check('R1 キーリピートの Shift+R では開かない', !isOpen(w, d) && !B.ui.resetOpen());
+  key(w, 'keydown', { code: 'KeyR', key: 'r' });
+  check('R2 Shift なしの R では開かない', !isOpen(w, d));
+  const old = saved().order.join();
+  shiftR(w);
+  check('R3 Shift+R を 1 回押すと開く（長押しは要らない）。resetOpen() が true', isOpen(w, d) && B.ui.resetOpen());
+  const msg = el(d, 'reset-msg').textContent;
+  check('R4 文：「全部の記録を消します（出た数字 6 個）」と「確認のため『リセット』と入力してください」', /全部の記録を消します（出た数字 6 個）/.test(msg) && /確認のため[『「]リセット[』」]と入力してください/.test(msg), JSON.stringify(msg));
+  check('R5 入力欄は空でフォーカスが入っている。実行ボタンは押せない（disabled）。キャンセルボタンがある', el(d, 'reset-input').value === '' && d.activeElement === el(d, 'reset-input') && !runOk(d) && !!el(d, 'reset-cancel'));
+  ticks(B, 2, 1 / 30);
+  check('R6 押しっぱなし待ち（2 秒）でも勝手にリセットされない：drawn=6、保存 n=6、まだ開いている', B.game.drawn.length === 6 && saved().n === 6 && isOpen(w, d));
+  const pr = el(d, 'reset').getBoundingClientRect(), rr = el(d, 'reset-run').getBoundingClientRect(), cx = pr.x + pr.width / 2;
+  check('R7 位置：画面（1280x720）の中央付近（横の中心が 640±60）、幅 340〜800px、画面内。実行ボタンが他の物に隠れていない（elementFromPoint）', Math.abs(cx - 640) <= 60 && pr.width >= 340 && pr.width <= 800 && pr.x >= 0 && pr.right <= 1280 && pr.y >= 0 && pr.bottom <= 720 && d.elementFromPoint(rr.x + rr.width / 2, rr.y + rr.height / 2) === el(d, 'reset-run'), JSON.stringify([pr.x | 0, pr.y | 0, pr.width | 0, pr.height | 0]));
+  const cs = w.getComputedStyle(el(d, 'reset'));
+  check('R8 紙の工芸風：金の縁（box-shadow に rgb(231, 188, 90)）、背景に緑（gradient）、フォントは Playfair Display か Sarabun か system', /231, 188, 90/.test(cs.boxShadow) && /gradient/.test(cs.backgroundImage) && cs.pointerEvents === 'auto', cs.boxShadow.slice(0, 40));
+  check('R9 開いている間の画面の文字は、指定の 2 行と数字とボタン名（実行・キャンセル）だけ。B-I-N-G-O・他社商標 は無い', !/Sim[C]ity|B-I-N-G-O/i.test(d.body.innerText));
+
+  // ===== 2 合言葉（全角カタカナ「リセット」と完全一致）=====
+  const ng = ['reset', 'RESET', 'りせっと', 'ﾘｾｯﾄ', 'リセット ', ' リセット', 'リセッ', 'リセットト', 'セットリ', 'リセツト', 'ﾘセット', 'リセット\u3000'];
+  const bad = ng.filter(v => (type(w, d, v), runOk(d)));
+  check('R10 通らない入力はどれも実行不可：reset・RESET・ひらがな・半角カナ・前後の空白（半角・全角）・欠け・余り・並べ替え・濁りなし', bad.length === 0, bad.join('|'));
+  type(w, d, 'リセット');
+  check('R11 全角カタカナ「リセット」と完全一致で実行ボタンが有効になる', runOk(d));
+  type(w, d, 'リセッ');
+  check('R12 一致から外れると、また無効になる', !runOk(d));
+  el(d, 'reset-run').click();
+  check('R13 無効なボタンを押しても何も起きない：drawn=6、開いたまま', B.game.drawn.length === 6 && isOpen(w, d));
+
+  // ===== 3 Enter と IME =====
+  type(w, d, 'リセット');
+  const ent = (o) => key(w, 'keydown', { code: 'Enter', key: 'Enter', ...o }, el(d, 'reset-input'));
+  ent({ isComposing: true }); ent({ keyCode: 229 }); ent({ key: 'Process', keyCode: 229, isComposing: true });
+  check('R14 日本語入力の確定の Enter（isComposing・keyCode 229）では実行されない：drawn=6、開いたまま', B.game.drawn.length === 6 && isOpen(w, d));
+  type(w, d, 'りせっと'); ent({});
+  check('R15 一致していないときの Enter では実行されない', B.game.drawn.length === 6 && isOpen(w, d));
+
+  // ===== 4 閉じる =====
+  type(w, d, 'リセ');
+  key(w, 'keydown', { code: 'Escape', key: 'Escape' });
+  check('R16 Esc で閉じる。何も消えない：drawn=6、保存 n=6、円盤 6 枚 out', !isOpen(w, d) && !B.ui.resetOpen() && B.game.drawn.length === 6 && saved().n === 6 && outs(B) === 6);
+  shiftR(w);
+  check('R17 開き直すと、入力欄は空に戻り、実行は無効', isOpen(w, d) && el(d, 'reset-input').value === '' && !runOk(d));
+  type(w, d, 'リセット'); el(d, 'reset-cancel').click();
+  check('R18 キャンセルボタンで閉じる。何も消えない', !isOpen(w, d) && B.game.drawn.length === 6 && saved().n === 6 && saved().order.join() === old);
+  key(w, 'keydown', { code: 'Escape', key: 'Escape' }, el(d, 'reset-input'));
+  check('R19 閉じているときの Esc は何も起こさない（例外なし）', !isOpen(w, d));
+
+  // ===== 5 開いている間の無効化 =====
+  shiftR(w);
+  const sp = space(w, el(d, 'reset-input')), bs = key(w, 'keydown', { code: 'Backspace', key: 'Backspace' }, el(d, 'reset-input'));
+  check('R20 入力欄の中の Space・Backspace は文字入力に使える（preventDefault されない）、抽選・取り消しは起きない：drawn=6', !sp.defaultPrevented && !bs.defaultPrevented && B.game.drawn.length === 6 && !B.game.busy);
+  space(w); key(w, 'keydown', { code: 'Backspace', key: 'Backspace' }); click(w); ticks(B, 0.5);
+  check('R21 開いている間：window への Space・Backspace と、画面クリックでは、抽選も取り消しもしない。drawn=6、busy でない', B.game.drawn.length === 6 && !B.game.busy && isOpen(w, d));
+  const bgm0 = B.sound.bgm.state().on, mute0 = B.sound.isMuted();
+  for (const [code, k] of [['KeyH', 'h'], ['KeyC', 'c'], ['KeyB', 'b'], ['KeyM', 'm'], ['KeyD', 'd']]) { key(w, 'keydown', { code, key: k }); key(w, 'keydown', { code, key: k }, el(d, 'reset-input')); }
+  check('R22 H・C・B・M・D のどれも効かない：全体表は閉じたまま、紙吹雪なし、BGM・ミュートは変わらず、デバッグパネルは閉じたまま', el(d, 'table').hidden && !B.celebrate.active() && B.sound.bgm.state().on === bgm0 && B.sound.isMuted() === mute0 && el(d, 'dbg').hidden);
+  type(w, d, 'リセ'); shiftR(w); key(w, 'keydown', { code: 'KeyR', key: 'R', shiftKey: true }, el(d, 'reset-input'));
+  check('R23 開いている間の Shift+R（window でも入力欄でも）は何もしない：開いたまま、入力は消えない、drawn=6', isOpen(w, d) && el(d, 'reset-input').value === 'リセ' && B.game.drawn.length === 6);
+  key(w, 'keydown', { code: 'Escape', key: 'Escape' });
+  space(w); untilIdle(B);
+  check('R24 閉じたあとは、また Space で抽選できる：drawn=7', B.game.drawn.length === 7 && !isOpen(w, d));
+  key(w, 'keydown', { code: 'Backspace', key: 'Backspace' });
+  check('R25 閉じたあとは、Backspace で取り消せる：drawn=6', B.game.drawn.length === 6);
+  shiftR(w);
+  check('R26 出た数字の個数が、開くたびに今の数に更新される（取り消し後は 6 個、さらに 1 つ取り消すと 5 個）', /出た数字 6 個/.test(el(d, 'reset-msg').textContent));
+  key(w, 'keydown', { code: 'Escape', key: 'Escape' }); key(w, 'keydown', { code: 'Backspace', key: 'Backspace' }); shiftR(w);
+  check('R26b 5 個', /出た数字 5 個/.test(el(d, 'reset-msg').textContent), el(d, 'reset-msg').textContent);
+  key(w, 'keydown', { code: 'Escape', key: 'Escape' });
+
+  // ===== 6 デバッグパネルのボタン =====
+  key(w, 'keydown', { code: 'KeyD', key: 'd' });
+  const dbtn = d.querySelector('#dbg [data-act="reset"]');
+  check('R27 D でデバッグパネルが開き、「リセット」ボタンがある', !el(d, 'dbg').hidden && !!dbtn);
+  dbtn.click();
+  check('R28 デバッグの「リセット」ボタンは、確認なしで消さず、同じポップアップを開く：開いた、drawn=5、保存 n=5', isOpen(w, d) && B.game.drawn.length === 5 && saved().n === 5);
+  key(w, 'keydown', { code: 'KeyD', key: 'd' });
+  check('R29 ポップアップが開いている間は D でデバッグパネルを閉じられない（無効）', !el(d, 'dbg').hidden);
+
+  // ===== 7 実行 =====
+  type(w, d, 'リセット');
+  const before = saved().order.join();
+  el(d, 'reset-run').click();
+  const sv = saved();
+  check('R30 実行：閉じる。drawn=[]、円盤は全 75 枚ドラムに戻る、右上の円盤・履歴が消える', !isOpen(w, d) && !B.ui.resetOpen() && B.game.drawn.length === 0 && outs(B) === 0 && B.world.discs.every(d2 => !d2.out && !d2.ejecting) && B.ui.topDiscText() === '' && B.ui.historyNumbers().length === 0);
+  check('R31 保存も最初の状態：n=0、順番は新しく作り直された（古い順番と違う）、75 個の順列', sv.n === 0 && sv.order.length === 75 && new Set(sv.order).size === 75 && sv.order.join() !== before);
+  check('R32 全体表も 0 / 75 に戻る（全体表を開いて確かめる）', (key(w, 'keydown', { code: 'KeyH', key: 'h' }), /^0 \/ 75$/.test(el(d, 'table-count').textContent.trim())));
+  key(w, 'keydown', { code: 'KeyH', key: 'h' });
+  space(w); untilIdle(B);
+  check('R33 実行後に Space で抽選できる：drawn=1、円盤 1 枚 out', B.game.drawn.length === 1 && outs(B) === 1);
+
+  // ===== 8 Enter で実行（IME でない Enter）=====
+  ({ w, B, d } = await boot(seed(6)));
+  shiftR(w); type(w, d, 'リセット'); key(w, 'keydown', { code: 'Enter', key: 'Enter' }, el(d, 'reset-input'));
+  check('R34 一致していて IME でない Enter で実行される：閉じる、drawn=[]、保存 n=0', !isOpen(w, d) && B.game.drawn.length === 0 && saved().n === 0);
+  ({ w, B, d } = await boot());
+  shiftR(w);
+  check('R35 0 個のときの文は「出た数字 0 個」', /出た数字 0 個/.test(el(d, 'reset-msg').textContent), el(d, 'reset-msg').textContent);
+
+  // ===== 9 演出中・全体表が開いているとき =====
+  ({ w, B, d } = await boot(seed(6)));
+  space(w); ticks(B, 1);
+  const busy0 = B.game.busy;
+  shiftR(w); type(w, d, 'リセット'); el(d, 'reset-run').click(); ticks(B, 0.2);
+  check('R36 抽選の演出中にリセットしても壊れない：開始時 busy、実行後 drawn=[]、busy でない、円盤 0 枚 out、右上の円盤なし', busy0 && B.game.drawn.length === 0 && !B.game.busy && outs(B) === 0 && B.ui.topDiscText() === '');
+  space(w); untilIdle(B);
+  check('R37 そのあと抽選できる：drawn=1', B.game.drawn.length === 1 && outs(B) === 1);
+  key(w, 'keydown', { code: 'KeyH', key: 'h' }); shiftR(w);
+  check('R38 全体表（H）が開いていても Shift+R でポップアップは開く。ポップアップはその前面（実行ボタンが elementFromPoint で取れる）', isOpen(w, d) && (() => { const r = el(d, 'reset-run').getBoundingClientRect(); return d.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === el(d, 'reset-run'); })());
+  key(w, 'keydown', { code: 'Escape', key: 'Escape' });
+
+  // ===== 10 速さ =====
+  ({ w, B, d } = await boot(seed(6)));
+  shiftR(w); type(w, d, 'リセット'); const t1 = performance.now(); for (let i = 0; i < 60; i++) B.tick(1 / 30); const ms = (performance.now() - t1) / 60;
+  check('R39 ポップアップを開いている間の 1 フレームの CPU 時間 平均 < 33ms（描画を止めない）', ms < 33, ms.toFixed(1) + 'ms');
+  document.getElementById('summary').textContent = failed ? 'FAILED ' + failed : 'ALL PASSED';
+})().catch(e => { check('R_ 例外なし', false, String(e && e.stack || e)); document.getElementById('summary').textContent = 'FAILED ' + failed; });
+</script></body></html>

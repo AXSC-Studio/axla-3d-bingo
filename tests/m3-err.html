@@ -1,0 +1,10 @@
+<!DOCTYPE html>
+<!-- m3 検査用の部品。index.html と同じ作りで、importmap の three だけを存在しないファイルに向ける（vendor/ が読めない状況の再現）。
+     m3-proj.html が iframe で開き、#err が出て日本語の案内になることを確かめる。単独で開いても同じ。 -->
+<html lang="ja"><head><meta charset="utf-8"><title>m3-err</title>
+<link rel="stylesheet" href="../style.css">
+<script type="importmap">{"imports":{"three":"../vendor/__missing__.js","postprocessing":"../vendor/postprocessing.js"}}</script>
+</head><body>
+<div id="stage"><canvas id="gl"></canvas><div id="loading" role="status">紙を折っています…</div><div id="err" hidden><p></p></div></div>
+<script type="module" src="../js/main.js" onerror="document.getElementById('err').hidden=false;document.querySelector('#err p').textContent='読み込みに失敗しました。vendor/ のファイル（three・postprocessing・書体）が読めません。'"></script>
+</body></html>

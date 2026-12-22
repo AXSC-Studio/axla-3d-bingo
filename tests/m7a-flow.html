@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><title>m7a-flow test</title>
+<style>body{margin:0;font:14px monospace;background:#fff}iframe{width:1280px;height:720px;border:0;display:block}#out div{padding:2px 8px}.PASS{color:#070}.FAIL{color:#b00}.INFO{color:#555}</style></head>
+<body>
+<!-- m7a 受け入れテスト（先に書く。実装前は RED）。開く：http://127.0.0.1:8765/tests/m7a-flow.html 。結果は #summary と #out（get_page_text で読む）。所要 2〜4 分。
+     index.html は ?ss=0.5&manual=1 で開く（時間は tick(dt) だけで進む）。座標はすべて 1280x720 上。m2〜m6 の契約に加え、m7a の契約：
+       __bingo.cardRect()            開いたカード（緑の背面パネルと床）の画面上の外接矩形 { x, y, w, h }。この外側が「本の外側」（左右の黒い余白）。
+       __bingo.moon()                月の画面上の外接矩形 { x, y, w, h }。
+       __bingo.ui.topDisc()          右の余白の大きな円盤 { n, x, y, w, h }（m4 のまま。置き場所だけ変わる）。
+       __bingo.ui.topDiscStand()     右の円盤の台 { x, y, w, h }（画面上の外接矩形）。円盤の下 1/4 ほどが台に差し込まれて見える。
+       __bingo.ui.historyStand()     履歴の台 { rect: { x, y, w, h }, slots: [{ x, y, w, h } × 10]（左から。各溝の手前の縁の画面上の矩形。y は縁の上辺）}。
+       __bingo.ui.historyRects()     m4 のまま（円盤の外接矩形。傾きを含めてよい）。各要素に slot（0〜9）を足す。
+       __bingo.ui.historyTilt()      見えている履歴の円盤の傾き（度）の配列（historyRects と同じ順）。
+       __bingo.ui.historyLeaving()   取り消しで抜けていく途中の円盤の外接矩形の配列（なければ []）。
+     DOM：#qr（canvas を含む）と #sponsor（文字は Sponsor / DONUTS / KOTA）が、起動直後から見えている。#qr の中に URL の文字はない。 -->
+<h3 id="summary">running…</h3><div id="out"></div>
+<div id="host"></div>
+<script>
+const out = document.getElementById('out'); let failed = 0;
+const add = (cls, t) => { const e = document.createElement('div'); e.className = cls; e.textContent = t; out.appendChild(e); };
+const check = (n, ok, d) => { if (!ok) failed++; add(ok ? 'PASS' : 'FAIL', (ok ? 'PASS ' : 'FAIL ') + n + (d ? '  ' + d : '')); };
+const info = t => add('INFO', 'INFO ' + t);
+const KEY = 'crush-bingo-paper-v1', ID = Array.from({ length: 75 }, (_, i) => i + 1);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+let frame = null;
+async function boot(saved, speed = 0.25) {
+  if (frame) frame.remove();
+  if (saved === undefined) localStorage.removeItem(KEY); else localStorage.setItem(KEY, JSON.stringify(saved));
+  frame = document.createElement('iframe'); frame.src = '../index.html?ss=0.5&manual=1'; document.getElementById('host').appendChild(frame);
+  const t0 = Date.now(); while (Date.now() - t0 < 120000 && !frame.contentWindow.__ready) await sleep(200);
+  const w = frame.contentWindow, B = w.__bingo;
+  if (B && B.ui && B.ui.setSpeed) B.ui.setSpeed(speed);
+  // 契約が未実装（RED）のときも後ろの検査が例外で止まらないよう、足りない物は「何も無い」を返す仮の関数で埋める（V0 は本物の有無で判定済み）
+  if (B) { B.__missing = !(B.cardRect && B.moon && B.ui.historyStand && B.ui.historyTilt && B.ui.historyLeaving); B.cardRect ||= () => ({ x: 0, y: 0, w: 1280, h: 720 }); B.moon ||= () => null; B.ui.historyStand ||= () => null; B.ui.historyTilt ||= () => []; B.ui.historyLeaving ||= () => []; }
+  return { w, B };
+}
+const seed = n => ({ v: 1, order: ID, n });
+const key = (w, type, o) => { const e = new w.KeyboardEvent(type, { bubbles: true, cancelable: true, ...o }); w.dispatchEvent(e); return e; };
+const space = w => key(w, 'keydown', { code: 'Space', key: ' ' });
+const qKey = w => key(w, 'keydown', { code: 'KeyQ', key: 'q' });
+const back = w => key(w, 'keydown', { code: 'Backspace', key: 'Backspace' });
+const ticks = (B, sec, dt = 1 / 20) => { for (let t = 0; t < sec - 1e-9; t += dt) B.tick(dt); };
+const untilIdle = (B, max = 9, dt = 1 / 20) => { let t = 0; while (B.game.busy && t < max) { B.tick(dt); t += dt; } return t; };
+const rectOf = (w, sel) => { const el = w.document.querySelector(sel); if (!el || el.hidden) return null; const r = el.getBoundingClientRect(), cs = w.getComputedStyle(el); if (!r.width || cs.display === 'none' || cs.visibility === 'hidden') return null; return { x: r.x, y: r.y, w: r.width, h: r.height }; };
+const right = r => r.x + r.w, bottom = r => r.y + r.h;
+const overlap = (a, b) => !(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y);
+const inCanvas = (r, m = 4) => r.x >= m && r.y >= m && right(r) <= 1280 - m && bottom(r) <= 720 - m;
+const MAXI = 10;
+
+(async () => {
+  let { w, B } = await boot(seed(12));
+  const U = B && B.ui;
+  check('V0 m7a の契約（cardRect, moon, ui.historyStand, ui.historyTilt, ui.historyLeaving）がある', !B.__missing);
+  const card = B.cardRect();
+  if (card) info(`card=${JSON.stringify(card, (k, v) => typeof v === 'number' ? Math.round(v) : v)}`);
+
+  // ---- L1 本の外側の幅：左右とも 160px 以上（大きな円盤 144px ＋ 余裕）。カードの中身は縮め過ぎない ----
+  check('L1 カードの左の余白 ≥ 160px、右の余白 ≥ 160px（1280 上）。カードの高さは画面の 85% 以上（引き過ぎない）', !!card && card.x >= 160 && 1280 - right(card) >= 160 && card.h >= 0.85 * 720, card && `左=${Math.round(card.x)} 右=${Math.round(1280 - right(card))} h=${Math.round(card.h)}`);
+
+  // ---- Q1〜Q4 QR（常に左上、本の外側）----
+  const qrBox = rectOf(w, '#qr canvas') || rectOf(w, '#qr');
+  const Q0 = w.document.querySelector('#qr');
+  check('Q1 起動直後（キーを押さずに）#qr が見えている。左の余白の中（右端 ≤ カードの左端）で左上（y < 160）', !!qrBox && !!card && right(qrBox) <= card.x + 0.5 && qrBox.x >= 0 && qrBox.y >= 0 && qrBox.y < 160, qrBox && JSON.stringify(qrBox, (k, v) => typeof v === 'number' ? Math.round(v) : v));
+  check('Q2 大きさ（m7a2：旧の約 75%）：幅は画面の 8.8〜9.6%（1280 上で 113〜123px）、正方形、余白に収まる。クワイエットゾーン 4 モジュールを含み、白地', !!qrBox && !!card && qrBox.w >= 0.088 * 1280 && qrBox.w <= 0.096 * 1280 && Math.abs(qrBox.w - qrBox.h) <= 1 && B.qr.layout().quiet === 4);
+  { const cv = w.document.querySelector('#qr canvas'); let white = false; if (cv) { const g = cv.getContext('2d'), p = g.getImageData(1, 1, 1, 1).data; white = p[0] > 245 && p[1] > 245 && p[2] > 245; } check('Q2b canvas の隅（クワイエットゾーン）が白', white); }
+  const hudText = w.document.getElementById('hud').innerText + ' ' + w.document.body.innerText;
+  check('Q3 URL の文字が画面（DOM）に出ていない（http・github・axla-bingo-card がない）', !/https?:|github|axla-bingo-card/i.test(hudText) && !w.document.querySelector('#qr .url'));
+  { const n0 = w.document.querySelectorAll('#hud *').length, v0 = JSON.stringify(rectOf(w, '#qr canvas')); qKey(w); ticks(B, 0.2); qKey(w); ticks(B, 0.2);
+    check('Q4 Q キーは何もしない：2 回押しても #qr の位置は同じで見えたまま、DOM の数も同じ', JSON.stringify(rectOf(w, '#qr canvas')) === v0 && w.document.querySelectorAll('#hud *').length === n0 && !!rectOf(w, '#qr canvas')); }
+
+  // ---- S スポンサー ----
+  const sp = rectOf(w, '#sponsor');
+  const spText = (w.document.getElementById('sponsor')?.innerText || '').replace(/\s+/g, ' ').trim();
+  check('S1 #sponsor は「Sponsor DONUTS KOTA」の順の文字で、QR の下・左の余白の中（QR の下端 ≤ sponsor の上端、右端 ≤ カードの左端）', !!sp && !!qrBox && !!card && spText === 'Sponsor DONUTS KOTA' && sp.y >= bottom(qrBox) - 1 && right(sp) <= card.x + 0.5 && sp.x >= 0 && bottom(sp) <= 720, spText + ' ' + (sp ? Math.round(sp.y) : ''));
+  { const els = [...w.document.querySelectorAll('#sponsor *')].filter(e => /DONUTS|KOTA/.test(e.textContent) && !e.children.length);
+    const cs = els.map(e => w.getComputedStyle(e)); const col = c => (c.match(/\d+(\.\d+)?/g) || []).map(Number);
+    check('S2 （m7a2）DONUTS と KOTA は普通のフォント：Sarabun の 700、影・飾りなし（text-shadow なし）、色は明るい中立色（R・G・B すべて ≥ 200 で、金ではない：B ≥ R − 40）。要素ごとに別の行。#sponsor に背景・影・縁がない', els.length === 2 && cs.every(c => /Sarabun/.test(c.fontFamily) && +c.fontWeight === 700 && (c.textShadow === 'none' || !c.textShadow) && col(c.color).slice(0, 3).every(v => v >= 200) && col(c.color)[2] >= col(c.color)[0] - 40) && (() => { const s = w.getComputedStyle(w.document.getElementById('sponsor')); return s.boxShadow === 'none' && s.backgroundImage === 'none' && /rgba\(0, 0, 0, 0\)|transparent/.test(s.backgroundColor) && parseFloat(s.borderTopWidth) === 0; })(),els.length + ' 要素 ' + (cs[0] ? cs[0].fontFamily.slice(0, 20) + ' ' + cs[0].color : ''));
+    const wide = els.map(e => e.scrollWidth <= e.clientWidth + 1 && e.getBoundingClientRect().height >= 0.025 * 720);
+    check('S3 DONUTS・KOTA は余白からはみ出さず、高さ ≥ 2.5%（18px）で読める。見出し「Sponsor」は小さい（DONUTS より小さい）', wide.length === 2 && wide.every(Boolean) && (() => { const h = w.document.querySelector('#sponsor'); const heading = [...h.querySelectorAll('*')].find(e => e.textContent.trim() === 'Sponsor'); return !!heading && parseFloat(w.getComputedStyle(heading).fontSize) < parseFloat(cs[0].fontSize); })()); }
+  { const txt = w.document.body.innerText.replace(/Christmas Bingo|Sponsor|DONUTS|KOTA/g, '');
+    check('S4 画面の文字の例外は「Christmas Bingo」「Sponsor」「DONUTS」「KOTA」だけ（それ以外の英字が DOM にない。B-I-N-G-O・他社商標 なし）', !/[A-Za-z]/.test(txt) && !/Sim[C]ity|B-I-N-G-O/i.test(w.document.body.innerText), JSON.stringify(txt.trim().slice(0, 40))); }
+
+  // ---- M 月 ----
+  const moon = B.moon ? B.moon() : null;
+  if (moon) info(`moon=${JSON.stringify(moon, (k, v) => typeof v === 'number' ? Math.round(v) : v)}`);
+  check('M1 月は旧より小さい（幅 ≤ 114px。旧は約 134px の 85%）で、背面パネルの右上（中心が、カードの右半分かつ上から 45% 以内）', !!moon && !!card && moon.w <= 114 && moon.x + moon.w / 2 > card.x + card.w / 2 && moon.y + moon.h / 2 < card.y + 0.45 * card.h, moon && Math.round(moon.w) + 'px');
+  check('M2 月はカードの外（右の余白）に出ない。出た数字の円盤・台と重ならない', !!moon && !!card && right(moon) <= right(card) && (!U.topDisc || !U.topDisc() || !overlap(moon, U.topDisc())));
+
+  // ---- D 大きな円盤が右の余白に出る（抽選の演出：rise → hold → fly）----
+  ({ w, B } = await boot(seed(12)));
+  const cardR = B.cardRect(); const rightEdge = right(cardR);
+  check('D0 抽選前（12 個済み）から、大きなコインがある（topDisc がある。台は無い）', !!B.ui.topDisc());
+  space(w);
+  const phases = []; const flyPts = []; let holdScreen = null, t = 0;
+  while (B.game.busy && t < 9) { B.tick(1 / 30); t += 1 / 30; const p = B.ui.phase(); if (phases[phases.length - 1] !== p) phases.push(p); if (p === 'hold' && !holdScreen) holdScreen = B.ui.drawScreen(); if (p === 'fly') { const s = B.ui.drawScreen(); if (s) flyPts.push(s); } }
+  const td = B.ui.topDisc();
+  check('D1 演出は rise → hold → fly の順', phases.filter(p => p !== 'idle').join() === 'rise,hold,fly', phases.join());
+  check('D2 hold は出口（ドラムの中・カードの内側）で、fly の終点は右の余白の中（円盤の左端 ≥ カードの右端、右端 ≤ 1280）', !!holdScreen && !!td && holdScreen.x < rightEdge && td.x + td.w / 2 >= rightEdge && right(td) <= 1280 && td.n === B.game.drawn[B.game.drawn.length - 1], td && `x=${Math.round(td.x)} edge=${Math.round(rightEdge)}`);   // m7a2：コインはカードの右の縁から余白へはみ出してよい（中心が縁より右）
+  check('D3 fly の途中から x が右へ進み、最後の点が右の余白に入る（逆戻りしない）', flyPts.length >= 5 && flyPts.every((p, i) => i === 0 || p.x >= flyPts[i - 1].x - 2) && flyPts[flyPts.length - 1].x >= rightEdge - td.w, flyPts.length + ' 点');
+  check('D4 大きさ：直径 ≥ 画面の高さの 20%（144px）、画面内（上下左右に 8px 以上の余裕）。数字の高さ ≥ 円盤の 35%', !!td && td.w >= 144 && inCanvas(td, 8) && B.ui.topDiscDigitScreen().h >= 0.35 * td.h, td && Math.round(td.w) + 'px');
+  check('D5 (m7a2) コインはドラム・履歴の台と重ならない（カードの右の縁を越えて余白へ出るのはよい）', !!td && (() => { const d = B.drum.screen(), dr = { x: d.cx - d.r, y: d.cy - d.r, w: 2 * d.r, h: 2 * d.r }, hs = B.ui.historyStand(); return !overlap(td, dr) && (!hs || !overlap(td, hs.rect)); })());
+
+  // ---- H 履歴：数字立て ----
+  ({ w, B } = await boot(seed(10)));
+  const HS = B.ui.historyStand(), HR = B.ui.historyRects(), tilts = B.ui.historyTilt(), HC = B.cardRect();
+  check('H1 台がある：溝が 10 個（左から等間隔 ±2px）、台はカードの中の手前（床の上）、台の高さ ≥ 画面の 2.5%', !!HS && HS.slots.length === MAXI && HS.slots.every((s, i) => i === 0 || Math.abs((s.x - HS.slots[i - 1].x) - (HS.slots[1].x - HS.slots[0].x)) <= 2) && HS.rect.x >= HC.x && right(HS.rect) <= right(HC) && HS.rect.y > HC.y + 0.6 * HC.h && HS.rect.h >= 0.025 * 720, HS && JSON.stringify(HS.rect, (k, v) => typeof v === 'number' ? Math.round(v) : v));
+  if (HS) {
+    check('H2 10 個とも溝に入っている：円盤 i の中心 x が溝 i の幅の中。差し込み（円盤の下端が溝の縁より 0〜20% 下。手前の面はさらに約 16% を隠す。m7a3 で円盤の 7 割より上が隠れないよう浅くした）', HR.length === MAXI && HR.every((r, i) => { const s = HS.slots[r.slot ?? i], cx = r.x + r.w / 2; const ins = (bottom(r) - s.y) / r.h; return cx >= s.x && cx <= s.x + s.w && ins >= 0.0 && ins <= 0.2; }), HR.map((r, i) => ((bottom(r) - HS.slots[r.slot ?? i].y) / r.h).toFixed(2)).join(' '));
+    check('H3 傾き：すべて ±2.5° 以内、全部が 0 ではない、少なくとも 3 種類の違う値（ごくわずかに傾く）', tilts.length === MAXI && tilts.every(a => Math.abs(a) <= 2.5) && tilts.some(a => Math.abs(a) > 0.2) && new Set(tilts.map(a => a.toFixed(1))).size >= 3, tilts.map(a => a.toFixed(1)).join(' '));
+    const dg = B.ui.historyDigitScreen();
+    check('H4 数字は読める：新しい円盤の数字の高さ ≥ 画面の 3.5%（25.2px）で、溝の縁に隠れない（数字の下端 ≤ 縁の上端 − 1）', !!dg && dg.h >= 25.2 && bottom(dg) <= HS.slots[9].y - 1, dg && `h=${dg.h.toFixed(1)} bottom=${Math.round(bottom(dg))} lip=${Math.round(HS.slots[9].y)}`);
+    check('H5 円盤の大きさ：直径 ≥ 画面の高さの 8%（58px）で、隣と重ならない', HR.every(r => r.w >= 0.08 * 720) && HR.every((r, i) => i === 0 || right(HR[i - 1]) <= r.x + 2), HR[0] && Math.round(HR[0].w) + 'px');
+  }
+  { const sc = w.__card.stage.scene, st = sc.getObjectByName('history-stand'); let recv = false, cast = false; if (st) st.traverse(o => { if (o.isMesh && o.receiveShadow) recv = true; }); sc.traverse(o => { if (o.isInstancedMesh && o.userData.pick === 'history' && o.castShadow) cast = true; });
+    check('H6 台は 3D の物（name "history-stand"）で影を受け、履歴の円盤が影を落とす', !!st && recv && cast); }
+
+  // 個数 1〜9：中央寄せ（使う溝が連続し、中心が台の中心から 1 溝以内）。空の溝は台に残る
+  for (const n of [1, 3, 6, 9]) {
+    ({ w, B } = await boot(seed(n)));
+    const hs = B.ui.historyStand(), hr = B.ui.historyRects(); if (!hs) { check(`H7 ${n} 個`, false, '台なし'); continue; }
+    const idx = hr.map((r, i) => r.slot ?? i), sorted = idx.slice().sort((a, b) => a - b);
+    const contiguous = sorted.every((v, i) => i === 0 || v === sorted[i - 1] + 1), mid = (sorted[0] + sorted[sorted.length - 1]) / 2;
+    check(`H7 ${n} 個：円盤は ${n} 枚、溝 ${hs.slots.length} 個は台に残る、使う溝は連続し中央寄せ（中心が 4.5 から 1 溝以内）`, hr.length === n && hs.slots.length === 10 && contiguous && Math.abs(mid - 4.5) <= 1, 'slots=' + sorted.join());
+  }
+
+  // 11 個目：古いのが抜けて、直近 10 個がすべて溝に入る
+  ({ w, B } = await boot(seed(10)));
+  space(w); untilIdle(B); ticks(B, 1.5);
+  { const hr = B.ui.historyRects(), nums = B.ui.historyNumbers(), hs = B.ui.historyStand();
+    check('H8 11 回目の抽選後：履歴は直近 10 個（左が古い）、10 個とも溝の中、台の溝は 10 個のまま', nums.length === 10 && nums.join() === B.game.history(10).join() && hr.length === 10 && !!hs && hs.slots.length === 10 && hr.every((r, i) => { const s = hs.slots[r.slot ?? i], cx = r.x + r.w / 2; return cx >= s.x && cx <= s.x + s.w; })); }
+
+  // 新しい数字は上から差し込まれる（ふわっと落ちて刺さる）。速さ 1x。push の瞬間から 1/60 秒刻みで、新しい円盤の y を記録する
+  ({ w, B } = await boot(seed(5), 1));
+  space(w);
+  let guard = 0; while (B.ui.historyNumbers().length === 5 && guard++ < 900) B.tick(1 / 60);
+  const ys = []; for (let i = 0; i < 90; i++) { const hr = B.ui.historyRects(), r = hr[hr.length - 1]; ys.push(r ? { y: r.y, h: r.h, b: bottom(r) } : null); B.tick(1 / 60); }
+  const okYs = ys.filter(Boolean), fin = okYs[okYs.length - 1], hs2 = B.ui.historyStand();
+  if (okYs.length && hs2) {
+    const lip = hs2.slots[(B.ui.historyRects().slice(-1)[0].slot) ?? 5].y;
+    const first = okYs[0], minY = Math.min(...okYs.map(p => p.y));
+    check('H9a 落ちてくる：最初の位置は最終より ≥ 25%（円盤の高さ）上。最初の下端は溝の縁より上（まだ刺さっていない）', first.y <= fin.y - 0.25 * fin.h && first.b <= lip + 2, `Δ=${((fin.y - first.y) / fin.h).toFixed(2)}h`);
+    check('H9b 下へ動く（途中は上に戻らない：戻りは円盤の高さの 6% まで）。行き過ぎも 8% まで（ふわっと）', okYs.every((p, i) => i === 0 || p.y >= okYs[i - 1].y - 0.06 * fin.h) && Math.max(...okYs.map(p => p.y)) <= fin.y + 0.08 * fin.h);
+    check('H9c 1 秒以内に落ち着く（最後の 20 フレームは 1px 以内）で、最後は差し込み 0〜20%', okYs.slice(-20).every(p => Math.abs(p.y - fin.y) <= 1) && (fin.b - lip) / fin.h >= 0.0 && (fin.b - lip) / fin.h <= 0.2, 'ins=' + ((fin.b - lip) / fin.h).toFixed(2));
+  } else check('H9 落ちてくる動き', false, '新しい円盤が見つからない');
+
+  // 取り消し：いちばん新しい円盤が抜けて消える
+  ({ w, B } = await boot(seed(10)));
+  const newest0 = B.ui.historyRects().slice(-1)[0], num0 = B.ui.historyNumbers();
+  back(w); B.tick(1 / 60); B.tick(1 / 60); B.tick(1 / 60);
+  { const lv = B.ui.historyLeaving();
+    check('H10a 取り消し直後：履歴の数字は 9 個になり、抜けていく円盤が 1 枚見える（上へ動く：y が元より上）', B.ui.historyNumbers().length === 9 && lv.length === 1 && lv[0].y < newest0.y - 1, 'leaving=' + lv.length + (lv[0] ? ' dy=' + Math.round(lv[0].y - newest0.y) : '')); }
+  ticks(B, 1.0, 1 / 30);
+  check('H10b 0.7 秒後に抜けた円盤は消えている（historyLeaving が空）。履歴は 9 個のまま、古い 9 個と同じ', B.ui.historyLeaving().length === 0 && B.ui.historyNumbers().join() === num0.slice(0, 9).join());
+  // リセット：円盤は消え、台の溝 10 個は残る
+  w.document.querySelector('#dbg [data-act="reset"]').click();
+  { const i = w.document.getElementById('reset-input'); i.value = 'リセット'; i.dispatchEvent(new w.Event('input', { bubbles: true })); w.document.getElementById('reset-run').click(); }   // 確認のポップアップで「リセット」と入力して実行
+  ticks(B, 0.5);
+  check('H11 リセット後：履歴の円盤 0 枚、台はそのまま（溝 10 個）。右の円盤はなく、台も出たままでも消えていてもよい', B.ui.historyRects().length === 0 && B.ui.historyStand()?.slots.length === 10 && !B.ui.topDisc());
+
+  // ---- N ドラムの中の数字が抽選のたびに減る ----
+  const visibleIdx = B => { const m = B.discs, out = []; const e = m.instanceMatrix.array; for (let i = 0; i < 75; i++) { const sx = Math.hypot(e[i * 16], e[i * 16 + 1], e[i * 16 + 2]); if (sx > 1e-3) out.push(i); } return out; };
+  for (const N of [1, 10, 30, 75]) {
+    ({ w, B } = await boot(N <= 10 ? undefined : seed(N)));
+    if (N <= 10) for (let k = 0; k < N; k++) { space(w); untilIdle(B); ticks(B, 0.1); } else ticks(B, 0.2);
+    const drawn = B.game.drawn.slice(), vis = visibleIdx(B);
+    check(`N${N} ${N} 回抽選後：ドラムに見える円盤は ${75 - N} 枚、出た数字（${N} 個）の円盤は 1 枚も見えない`, drawn.length === N && vis.length === 75 - N && drawn.every(n => !vis.includes(n - 1)), `見える=${vis.length} 出た=${drawn.length} 見える中の出た数字=${drawn.filter(n => vis.includes(n - 1)).length}`);
+    if (N === 10 || N === 30) { back(w); ticks(B, 0.3); const v2 = visibleIdx(B), last = drawn[drawn.length - 1];
+      check(`N${N}b 取り消し（Backspace）で 1 枚戻る：${75 - N + 1} 枚、戻ったのは数字 ${last}`, v2.length === 75 - N + 1 && v2.includes(last - 1) && v2.every(i => !drawn.slice(0, -1).includes(i + 1)), `見える=${v2.length}`); }
+  }
+
+  document.getElementById('summary').textContent = failed ? 'FAILED ' + failed : 'ALL PASS';
+})().catch(e => { check('例外', false, String(e && e.stack || e).slice(0, 400)); document.getElementById('summary').textContent = 'FAILED ' + failed; });
+</script></body></html>

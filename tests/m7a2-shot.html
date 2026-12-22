@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><title>m7a2-shot</title>
+<style>body{margin:0;background:#222;color:#ddd;font:12px monospace}canvas{display:block;margin:4px}#host{position:absolute;left:-9999px}iframe{border:0}</style></head>
+<body>
+<!-- 見た目の確認用（撮影ページ）。使い方：m7a2-shot.html?n=12&ss=2&w=1280&h=720&t=1.2&space=1&crop=x,y,w,h,zoom
+     n：出た数を 12 個などに仕込む。space=1：Space を押してから t 秒進める。crop：画面（1280×720 上）の一部を zoom 倍で表示。crop は複数可。full=1：全体も表示。 -->
+<div id="info"></div><div id="view"></div><div id="host"></div>
+<script>
+(async () => {
+  const q = new URLSearchParams(location.search);
+  const n = +(q.get('n') || 0), ss = q.get('ss') || '2', W = +(q.get('w') || 1280), H = +(q.get('h') || 720), t = +(q.get('t') || 0);
+  localStorage.removeItem('crush-bingo-paper-v1');
+  if (n) localStorage.setItem('crush-bingo-paper-v1', JSON.stringify({ v: 1, order: Array.from({ length: 75 }, (_, i) => i + 1), n }));
+  const f = document.createElement('iframe'); f.style.width = W + 'px'; f.style.height = H + 'px';
+  f.src = '../index.html?manual=1&ss=' + ss; document.getElementById('host').appendChild(f);
+  const t0 = Date.now(); while (Date.now() - t0 < 100000 && !f.contentWindow.__ready) await new Promise(r => setTimeout(r, 200));
+  const w = f.contentWindow, B = w.__bingo;
+  if (q.get('space')) w.dispatchEvent(new w.KeyboardEvent('keydown', { code: 'Space', key: ' ', bubbles: true }));
+  for (let s = 0; s < t - 1e-9; s += 1 / 30) B.tick(1 / 30);
+  B.tick(0.001);
+  const src = w.document.getElementById('gl');
+  const bmp = document.createElement('canvas'); bmp.width = src.width; bmp.height = src.height; bmp.getContext('2d').drawImage(src, 0, 0);
+  const k = src.width / 1280;
+  const view = document.getElementById('view');
+  const add = (c, label) => { const d = document.createElement('div'); d.textContent = label; view.appendChild(d); view.appendChild(c); };
+  if (q.get('full')) { const c = document.createElement('canvas'); c.width = 1200; c.height = 675; c.getContext('2d').drawImage(bmp, 0, 0, 1200, 675); add(c, `full  canvas=${src.width}x${src.height}`); }
+  for (const s of q.getAll('crop')) {
+    const [x, y, cw, ch, z] = s.split(',').map(Number), c = document.createElement('canvas');
+    c.width = Math.round(cw * z); c.height = Math.round(ch * z);
+    const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(bmp, x * k, y * k, cw * k, ch * k, 0, 0, c.width, c.height);
+    add(c, `crop ${s}  (canvas ${k.toFixed(2)}x)`);
+  }
+  const r = x => x && Object.fromEntries(Object.entries(x).map(([a, v]) => [a, typeof v === 'number' ? Math.round(v * 10) / 10 : v]));
+  document.getElementById('info').textContent = 'READY ' + JSON.stringify({ hand: r(B.ui.coinHand()), coin: r(B.ui.topDisc()), phase: B.ui.phase(), q: B.quality() });
+})();
+</script></body></html>

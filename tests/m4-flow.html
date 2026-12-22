@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><title>m4-flow test</title>
+<style>body{margin:0;font:14px monospace;background:#fff}iframe{width:1280px;height:720px;border:0;display:block}#out div{padding:2px 8px}.PASS{color:#070}.FAIL{color:#b00}</style></head>
+<body>
+<!-- m4 受け入れテスト（先に書く。実装前は RED）。開く：http://127.0.0.1:8765/tests/m4-flow.html 。結果は #summary と #out（get_page_text で読む）。所要は 3〜6 分（PC が重いともっと）。
+     index.html は ?ss=0.5&manual=1 で開く（時間は tick(dt) だけで進む）。座標はすべて 1280x720 上。m2・m3 の契約（game, ui, world, drum.screen, santa.screen, tick）に加え、m4 の契約：
+     window.__bingo.ui に追加（plateText は topDiscText に、plateDigitScreen は topDiscDigitScreen に改名）：
+       setSpeed(k) / speed()   演出の速さ。k は 1 か 0.25（演出の長さが ×0.25 ＝ 実質スキップ）。既定 1。
+       phase()                 演出中の段階。'rise'（回転が加速し、円盤が出口へ近づく）→ 'hold'（出口で止まって揺れる）→ 'fly'（右上へ飛ぶ）。演出中でなければ 'idle'。
+       drawScreen()            hold / fly の間だけ { x, y, w }（演出中の円盤の中心と直径。画面上）。それ以外は null。
+       topDisc()               右上の円盤。なければ null。{ n, x, y, w, h }（円盤の外接矩形）。topDiscText() は数字の文字列（なければ ''）。
+       topDiscDigitScreen()    右上の円盤の数字の外接矩形 { x, y, w, h }。
+       historyRects()          履歴の円盤の外接矩形の配列 [{ n, x, y, w, h }]（左＝古い）。historyNumbers() は m2 のまま。
+     window.__bingo.pick(x, y)  画面の点（1280x720 上）を 3D で拾い、一番手前の物の名前を返す。履歴の円盤は 'history'、右上の円盤は 'topdisc'。それ以外は何でもよい（空は null）。
+     DOM：
+       #table（H キーで開閉。既定は hidden）：中に [data-n="1".."75"] の 75 個のセル（出た数字のセルに class "on"）、#table-count に「12 / 75」。数字のみ（B-I-N-G-O の文字なし）。
+       #dbg（D キーで開閉。既定は hidden）：[data-act] のボタン p1, p10, to30, to75, undo, reset, speed, table。
+     キー：H（code KeyH）= 全体表の開閉、Esc = 閉じる、Backspace = 取り消し（repeat は無視、演出中は無視、defaultPrevented になる）、D（code KeyD）= デバッグ。
+     決めたこと（人間ゲート）：全体表が開いている間、Space・クリックでは抽選しない。+10 / 30 個 / 75 個は演出なしで即反映。 -->
+<h3 id="summary">running…</h3><div id="out"></div>
+<div id="host"></div>
+<script>
+const out = document.getElementById('out'); let failed = 0;
+const check = (n, ok, d) => { if (!ok) failed++; const e = document.createElement('div'); e.className = ok ? 'PASS' : 'FAIL'; e.textContent = (ok ? 'PASS ' : 'FAIL ') + n + (d ? '  ' + d : ''); out.appendChild(e); };
+const KEY = 'crush-bingo-paper-v1', ID = Array.from({ length: 75 }, (_, i) => i + 1);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+let frame = null;
+async function boot(saved, url = '../index.html?ss=0.5&manual=1', speed = 0.25) {
+  if (frame) frame.remove();
+  if (saved === undefined) localStorage.removeItem(KEY); else localStorage.setItem(KEY, typeof saved === 'string' ? saved : JSON.stringify(saved));
+  frame = document.createElement('iframe'); frame.src = url; document.getElementById('host').appendChild(frame);
+  const t0 = Date.now(); while (Date.now() - t0 < 120000 && !frame.contentWindow.__ready) await sleep(200);
+  const w = frame.contentWindow, B = w.__bingo;
+  if (B && B.ui && B.ui.setSpeed) B.ui.setSpeed(speed);
+  return { w, B };
+}
+const seed = n => ({ v: 1, order: ID, n });
+const key = (w, type, o) => { const e = new w.KeyboardEvent(type, { bubbles: true, cancelable: true, ...o }); w.dispatchEvent(e); return e; };
+const space = w => key(w, 'keydown', { code: 'Space', key: ' ' });
+const hKey = w => key(w, 'keydown', { code: 'KeyH', key: 'h' });
+const dKey = w => key(w, 'keydown', { code: 'KeyD', key: 'd' });
+const esc = w => key(w, 'keydown', { code: 'Escape', key: 'Escape' });
+const back = (w, o = {}) => key(w, 'keydown', { code: 'Backspace', key: 'Backspace', ...o });
+const click = w => w.document.getElementById('gl').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+const ticks = (B, sec, dt = 1 / 20) => { for (let t = 0; t < sec - 1e-9; t += dt) B.tick(dt); };
+const untilIdle = (B, max = 9, dt = 1 / 20) => { let t = 0; while (B.game.busy && t < max) { B.tick(dt); t += dt; } return t; };
+const outs = B => B.world.discs.filter(d => d.out && !d.ejecting).length;
+const inDrum = B => B.world.discs.filter(d => !d.out && !d.ejecting).length;
+const med = a => a.slice().sort((x, y) => x - y)[a.length >> 1];
+const overlap = (a, b) => !(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y);
+const cen = r => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
+const inside = (r, m = 8) => r.x >= m && r.y >= m && r.x + r.w <= 1280 - m && r.y + r.h <= 720 - m;
+const dbgBtn = (w, act) => w.document.querySelector(`#dbg [data-act="${act}"]`);
+const vis = el => { if (!el || el.hidden) return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && w_cs(el).visibility !== 'hidden' && w_cs(el).display !== 'none'; };
+const w_cs = el => el.ownerDocument.defaultView.getComputedStyle(el);
+
+(async () => {
+  let { w, B } = await boot(seed(12));
+  const ok0 = !!(B && B.ui && B.ui.setSpeed && B.ui.speed && B.ui.phase && B.ui.drawScreen && B.ui.topDisc && B.ui.topDiscText && B.ui.topDiscDigitScreen && B.ui.historyRects && B.pick);
+  check('V0 m4 の契約（ui.setSpeed/speed/phase/drawScreen/topDisc/topDiscText/topDiscDigitScreen/historyRects、__bingo.pick）がある', ok0);
+  if (!ok0) { document.getElementById('summary').textContent = 'FAILED ' + failed; return; }
+
+  // ===== 1 カメラ：真正面・固定・左右対称 =====
+  {
+    const cam = w.__card.stage.camera, e0 = Array.from(cam.matrixWorld.elements);
+    const fx = -e0[8], fy = -e0[9], el = Math.asin(-fy) * 180 / Math.PI;
+    check('A1 カメラは真正面：視線の左右成分 |x| < 0.001（今は約 0.14）', Math.abs(fx) < 0.001, 'fx=' + fx.toFixed(4));
+    check('A2 見下ろしは浅い：仰角 6°〜18°、画角 ≤ 30°', el >= 6 && el <= 18 && cam.fov <= 30, 'el=' + el.toFixed(1) + ' fov=' + cam.fov);
+    for (let i = 0; i < 12; i++) B.tick(2.5);   // 30 秒
+    const e1 = cam.matrixWorld.elements;
+    check('A3 30 秒たってもカメラは動かない（行列の差 < 1e-9）。揺れ・回り込みなし', e0.every((v, i) => Math.abs(v - e1[i]) < 1e-9));
+    const d = B.drum.screen(), sa = B.santa.screen(), hr = B.ui.historyRects(), tp = B.ui.topDisc();
+    check('A4 左右対称で安定：ドラム中心 x が 640±48、サンタは右半分（中心 x > 640+0.2×ドラム半径）', Math.abs(d.cx - 640) <= 48 && cen(sa).x > 640 + 0.2 * d.r, 'drum cx=' + d.cx.toFixed(0) + ' santa cx=' + cen(sa).x.toFixed(0));
+    check('A5 履歴（10 個）の並びの中心 x が 640±16、ドラムより下（円盤の上端 > ドラム中心 y）', hr.length === 10 && Math.abs((hr[0].x + hr[9].x + hr[9].w) / 2 - 640) <= 16 && hr.every(r => r.y > d.cy), hr.length ? 'center=' + ((hr[0].x + hr[9].x + hr[9].w) / 2).toFixed(0) : 'none');
+  }
+
+  // ===== 2 右上の円盤 =====
+  {
+    ({ w, B } = await boot(seed(12)));
+    const tp = B.ui.topDisc(), sa = B.santa.screen(), hr = B.ui.historyRects();
+    check('R1 復元直後、右上の円盤に最後の数字（12）が出ている', !!tp && tp.n === 12 && B.ui.topDiscText() === '12', JSON.stringify(tp));
+    if (tp) {
+      const c = cen(tp);
+      check('R2 直径は画面の高さの 20〜24%（144〜173px）、円（幅と高さの差 ≤ 8px：厚みと奥行きで少しずれる）', tp.w / 720 >= 0.20 && tp.w / 720 <= 0.24 && Math.abs(tp.w - tp.h) <= 8, 'w=' + tp.w.toFixed(0) + ' h=' + tp.h.toFixed(0));
+      check('R3 右側（サンタの外側の手の先）：中心 x ≥ 画面の 72%、中心 y ≤ 画面の 75%、画面の端から 8px 以上内側', c.x >= 0.72 * 1280 && c.y <= 0.75 * 720 && inside(tp), 'c=' + c.x.toFixed(0) + ',' + c.y.toFixed(0));
+      { const hd = B.ui.coinHand(); check('R4 手がコインに触れている（手の外接矩形と重なる）。履歴の円盤とは重ならない', overlap(tp, hd) && hr.every(r => !overlap(tp, r)), JSON.stringify(hd)); }
+      check('R5 手前に描かれている：円盤の中心を拾うと "topdisc"（帯・飾りに隠れない）', B.pick(c.x, c.y) === 'topdisc', String(B.pick(c.x, c.y)));
+      const dg = B.ui.topDiscDigitScreen();
+      check('R6 数字は円盤の内側で読める大きさ：数字の高さ ≥ 画面の 5.5%、円盤の外接矩形の内側', dg.h / 720 >= 0.055 && dg.x >= tp.x && dg.x + dg.w <= tp.x + tp.w && dg.y >= tp.y && dg.y + dg.h <= tp.y + tp.h, JSON.stringify(dg));
+    }
+    // 札がない：古い赤い札の部品がシーンにない
+    check('R7 ドラムの円盤と同じ見た目の円盤（pick 名 "topdisc"）で、札（plate）は DOM にもシーンにも名前が残っていない', !w.document.querySelector('[class*=plate],[id*=plate]') && B.pick(0, 0) !== 'plate');
+  }
+
+  // ===== 3 じらす演出（速さ 1x） =====
+  {
+    ({ w, B } = await boot(seed(5), undefined, 1));
+    const n1 = 6, prevText = B.ui.topDiscText(), hist0 = B.ui.historyNumbers().join(), base = B.ui.spin();
+    check('S0 抽選前：phase は idle、速さ 1、右上の円盤は 5', B.ui.phase() === 'idle' && B.ui.speed() === 1 && prevText === '5');
+    space(w);
+    const seq = [], t0 = {}, dt = 1 / 20; let t = 0, spins = [], holdPts = [], flyPts = [], leak = false, tp = null;
+    while (B.game.busy && t < 9) {
+      B.tick(dt); t += dt;
+      const ph = B.ui.phase(); if (seq[seq.length - 1] !== ph) { seq.push(ph); t0[ph] = t; }
+      spins.push([t, B.ui.spin()]);
+      const ds = B.ui.drawScreen();
+      if (ph === 'hold' && ds) holdPts.push(ds); if (ph === 'fly' && ds) flyPts.push(ds);
+      if ((ph === 'rise' || ph === 'hold') && (B.ui.topDiscText() !== prevText || B.ui.historyNumbers().join() !== hist0)) leak = true;
+    }
+    t0.end = t; tp = B.ui.topDisc();
+    const dur = { rise: t0.hold - t0.rise, hold: t0.fly - t0.hold, fly: t0.end - t0.fly };
+    check('S1 段階の順番：rise → hold → fly（その後 idle）', seq.filter(p => p !== 'idle').join() === 'rise,hold,fly', seq.join());   // 最後の tick で busy が外れると同時に phase は idle になる（S7 と同じ瞬間なので、seq の末尾の idle は許す）
+    check('S2 全体 5.0〜6.0 秒、rise 2.3〜3.0 秒、hold 1.0〜1.4 秒、fly 0.65〜0.95 秒', t >= 5.0 && t <= 6.0 && dur.rise >= 2.3 && dur.rise <= 3.0 && dur.hold >= 1.0 && dur.hold <= 1.4 && dur.fly >= 0.65 && dur.fly <= 0.95, JSON.stringify({ total: +t.toFixed(2), rise: +dur.rise.toFixed(2), hold: +dur.hold.toFixed(2), fly: +dur.fly.toFixed(2) }));
+    const at = s => (spins.find(([x]) => x >= s) || [0, 0])[1];
+    check('S3 回転が 2.5 秒かけて加速：1.0 秒 < 2.0 秒 の回転速度、2.0 秒の速度 ≥ 基準×2.5、途中で減らない（1.0〜2.0 秒は単調）', at(1.0) < at(2.0) && at(2.0) >= base * 2.5 && spins.filter(([x]) => x >= 1 && x <= 2).every(([, s], i, a) => i === 0 || s >= a[i - 1][1] - 1e-6), 'base=' + base.toFixed(2) + ' s1=' + at(1.0).toFixed(2) + ' s2=' + at(2.0).toFixed(2));
+    check('S4 数字は最後まで見せない：rise・hold の間、右上の円盤の数字（5）と履歴は抽選前のまま', !leak);
+    const rg = a => Math.max(Math.max(...a.map(p => p.x)) - Math.min(...a.map(p => p.x)), Math.max(...a.map(p => p.y)) - Math.min(...a.map(p => p.y)));
+    const hc = holdPts.length ? { x: holdPts.reduce((s, p) => s + p.x, 0) / holdPts.length, y: holdPts.reduce((s, p) => s + p.y, 0) / holdPts.length } : { x: 0, y: 0 }, dm = B.drum.screen();
+    const dist = Math.hypot(hc.x - dm.cx, hc.y - dm.cy);
+    check('S5 出口で止まって揺れる：hold の間、円盤の位置の動きは 1〜36px（止まっていない・暴れない）、位置はドラムの縁の近く（中心から 0.7〜1.4 半径）', holdPts.length >= 15 && rg(holdPts) >= 1 && rg(holdPts) <= 36 && dist >= 0.7 * dm.r && dist <= 1.4 * dm.r, 'n=' + holdPts.length + ' range=' + (holdPts.length ? rg(holdPts).toFixed(1) : '-') + ' dist/r=' + (dist / dm.r).toFixed(2));
+    const target = tp ? cen(tp) : { x: 0, y: 0 }, last = flyPts[flyPts.length - 1] || { x: 0, y: 0, w: 0 };
+    const dd = flyPts.map(p => Math.hypot(p.x - target.x, p.y - target.y));
+    check('S6 右上へ飛ぶ：飛び始めは出口の近く（40px 以内）、最後の位置は右上の円盤の中心から 12px 以内、直径も 10% 以内、距離は減り続ける', flyPts.length >= 10 && Math.hypot(flyPts[0].x - hc.x, flyPts[0].y - hc.y) <= 40 && Math.hypot(last.x - target.x, last.y - target.y) <= 12 && tp && Math.abs(last.w - tp.w) <= 0.1 * tp.w && dd.every((v, i) => i === 0 || v <= dd[i - 1] + 3), 'n=' + flyPts.length + ' end=' + dd[dd.length - 1]?.toFixed(1));
+    check('S7 終わったら数字が現れる：右上の円盤が 6、履歴の最後が 6、phase は idle、drawScreen は null', B.ui.topDiscText() === String(n1) && B.ui.historyNumbers().slice(-1)[0] === n1 && B.ui.phase() === 'idle' && B.ui.drawScreen() === null);
+    // 演出中の追加の押下は無視
+    space(w); ticks(B, 0.3);
+    const before = B.game.drawn.length;
+    for (let i = 0; i < 6; i++) { space(w); click(w); back(w); B.tick(1 / 20); }
+    check('S8 演出中の Space・クリック・Backspace はすべて無視（drawn は 7 個のまま、二重抽選・取り消しなし）', before === 7 && B.game.drawn.length === 7, 'drawn=' + B.game.drawn.length);
+    untilIdle(B);
+    check('S9 2 回目の後：右上の円盤は 7 に入れ替わり、履歴は 3〜7', B.ui.topDiscText() === '7' && B.ui.historyNumbers().join() === '1,2,3,4,5,6,7');
+    // 速さ 0.25
+    B.ui.setSpeed(0.25); space(w); const tf = untilIdle(B);
+    check('S10 速さ 0.25x：演出が 1.0〜1.8 秒で終わり、結果は同じ（8 が出る、drawn は 8 個）', tf >= 1.0 && tf <= 1.8 && B.ui.speed() === 0.25 && B.game.drawn.length === 8 && B.ui.topDiscText() === '8', 't=' + tf.toFixed(2));
+  }
+
+  // ===== 4 履歴：中央寄せ・重ならない =====
+  {
+    for (const k of [1, 3, 6, 10]) {
+      ({ w, B } = await boot(seed(k)));
+      const hr = B.ui.historyRects(), c = hr.length ? (hr[0].x + hr[hr.length - 1].x + hr[hr.length - 1].w) / 2 : 0;
+      check(`H${k} 履歴 ${k} 個：並びの中心 x が 640±16（奇数個は溝が 10 個なので半ピッチ 41px 左にずれる。±45）`, hr.length === k && Math.abs(c - 640) <= (k % 2 ? 45 : 16), 'center=' + c.toFixed(0));
+      if (k === 3 || k === 10) {
+        const gaps = hr.slice(1).map((r, i) => r.x - hr[i].x), tp = B.ui.topDisc(), sa = B.santa.screen();
+        check(`H${k}b 間隔が一定（差 ≤ 6px：円盤ごとに最大 2 度傾くぶん）、互いに重ならず、画面の内側（8px 以上）、右上の円盤・サンタと重ならない`, gaps.every(g => Math.abs(g - gaps[0]) <= 6) && hr.every((r, i) => i === 0 || !overlap(r, hr[i - 1])) && hr.every(r => inside(r)) && hr.every(r => !overlap(r, tp) && !overlap(r, sa)));
+        const pts = []; for (const r of hr) { const d = r.n; pts.push([r.x + r.w / 2, r.y + r.h / 2], [r.x + r.w * 0.3, r.y + r.h * 0.3], [r.x + r.w * 0.7, r.y + r.h * 0.7]); }
+        const bad = pts.filter(([x, y]) => B.pick(x, y) !== 'history').length;
+        check(`H${k}c 履歴の円盤（中心と数字のあたり ${pts.length} 点）が、飾り（ランタン・リボン）や右上の円盤に隠れない：pick が全部 "history"`, bad === 0, 'bad=' + bad);
+      }
+    }
+  }
+
+  // ===== 5 全体表（H） =====
+  {
+    ({ w, B } = await boot(seed(12)));
+    const T = () => w.document.getElementById('table'), gl = () => w.document.getElementById('gl').getBoundingClientRect();
+    check('G1 既定では閉じている（#table が hidden か、見えない）', !!T() && !vis(T()));
+    const e = hKey(w); B.tick(0.1);
+    check('G2 H キーで開く（抽選はしない）', vis(T()) && B.game.drawn.length === 12);
+    const cells = [...w.document.querySelectorAll('#table [data-n]')];
+    check('G3 1〜75 のセルが 75 個ある（data-n が 1..75 を 1 回ずつ）', cells.length === 75 && cells.map(c => +c.dataset.n).sort((a, b) => a - b).every((v, i) => v === i + 1));
+    const on = cells.filter(c => c.classList.contains('on')).map(c => +c.dataset.n).sort((a, b) => a - b);
+    check('G4 出た 12 個（1〜12）だけに class "on"', on.join() === ID.slice(0, 12).join(), on.join());
+    check('G5 出た数・残り数の表示「12 / 75」', /^\s*12\s*\/\s*75\s*$/.test((w.document.getElementById('table-count') || {}).textContent || ''), (w.document.getElementById('table-count') || {}).textContent);
+    const letters = (T().textContent || '').replace(/\s/g, '');
+    check('G6 文字は数字と「/」のみ（B-I-N-G-O の列の文字なし）', /^[\d\/]+$/.test(letters), letters.slice(0, 30));
+    const rs = cells.slice().sort((a, b) => a.dataset.n - b.dataset.n).map(c => c.getBoundingClientRect());
+    const xs = new Set(rs.map(r => Math.round(r.left / 2))), ys = new Set(rs.map(r => Math.round(r.top / 2)));
+    check('G7 15 列 × 5 行の格子（1〜15 が 1 行目、76 − 15 の並びで 5 行）、同じ行は同じ高さ', xs.size === 15 && ys.size === 5 && rs.slice(0, 15).every(r => Math.abs(r.top - rs[0].top) < 2) && rs[15].top > rs[0].top + 5 && rs[14].left > rs[0].left);
+    const tr = T().getBoundingClientRect(), g = gl();
+    check('G8 ドラム台の前面に大きく：幅 ≥ 画面の 55%、高さ ≥ 50%、中心 x が 50%±5%、画面内', tr.width >= 0.55 * g.width && tr.height >= 0.5 * g.height && Math.abs((tr.left + tr.width / 2 - g.left) / g.width - 0.5) <= 0.05 && tr.left >= g.left - 1 && tr.right <= g.right + 1 && tr.top >= g.top - 1 && tr.bottom <= g.bottom + 1, JSON.stringify([tr.width / g.width, tr.height / g.height].map(v => +v.toFixed(2))));
+    const o = w_cs(cells.find(c => c.dataset.n === '1')), f = w_cs(cells.find(c => c.dataset.n === '40'));
+    check('G9 出た数字は濃く、まだの数字は薄い：on の opacity ≥ 0.9、off の opacity ≤ 0.6', +o.opacity >= 0.9 && +f.opacity <= 0.6, 'on=' + o.opacity + ' off=' + f.opacity);
+    check('G10 画面全体の文字（Christmas Bingo・スポンサー表示 Sponsor/DONUTS/KOTA を除く）に英字がない（表を開いたまま）', !/[A-Za-z]/.test(w.document.body.innerText.replace(/Christmas Bingo|Sponsor|DONUTS|KOTA/gi, '').replace(/\s/g, '')));
+    space(w); click(w); ticks(B, 0.5);
+    check('G11 表が開いている間は Space・クリックで抽選しない（drawn は 12 のまま）', B.game.drawn.length === 12 && !B.game.busy);
+    hKey(w); B.tick(0.1);
+    check('G12 もう一度 H で閉じる', !vis(T()));
+    hKey(w); esc(w); B.tick(0.1);
+    check('G13 Esc でも閉じる。閉じているときの Esc は何も起こさない（例外なし）', !vis(T()) && (esc(w), true));
+    space(w); untilIdle(B); hKey(w); B.tick(0.1);
+    check('G14 1 回抽選した後に開くと 13 / 75、13 個が "on"', /13\s*\/\s*75/.test(w.document.getElementById('table-count').textContent) && w.document.querySelectorAll('#table [data-n].on').length === 13);
+    hKey(w);
+  }
+
+  // ===== 6 取り消し（Backspace） =====
+  {
+    ({ w, B } = await boot(seed(15)));
+    const e = back(w); B.tick(0.1); ticks(B, 0.6);
+    const sv = JSON.parse(localStorage.getItem(KEY));
+    check('K1 Backspace で直前（15）を取り消す：drawn は 14 個、保存 n=14、defaultPrevented', B.game.drawn.length === 14 && sv.n === 14 && e.defaultPrevented, 'drawn=' + B.game.drawn.length);
+    check('K2 円盤 15 がドラムに戻る（out でない）、ドラム内は 61 枚、外は 14 枚', !B.world.discs[14].out && !B.world.discs[14].ejecting && outs(B) === 14 && inDrum(B) === 61, 'out=' + outs(B) + ' in=' + inDrum(B));
+    check('K3 履歴は 5〜14 の 10 個に戻る（古い 5 が左に戻る）、右上の円盤は 14', B.ui.historyNumbers().join() === ID.slice(4, 14).join() && B.ui.topDiscText() === '14');
+    back(w, { repeat: true }); ticks(B, 0.3);
+    check('K4 キーリピート（repeat:true）の Backspace は無視（14 のまま）', B.game.drawn.length === 14);
+    space(w); untilIdle(B);
+    check('K5 取り消し後に抽選すると、取り消した数字 15 がそのまま出る（順番は変わらない）', B.game.drawn.length === 15 && B.game.drawn[14] === 15 && B.ui.topDiscText() === '15' && B.world.discs[14].out);
+    ({ w, B } = await boot(seed(2)));
+    back(w); ticks(B, 0.5); check('K6 2 個 → 取り消しで 1 個：履歴 [1] が中央寄せ、右上の円盤は 1', B.ui.historyNumbers().join() === '1' && B.ui.topDiscText() === '1' && (() => { const r = B.ui.historyRects()[0]; return r && Math.abs(r.x + r.w / 2 - 640) <= 45; })());
+    back(w); ticks(B, 0.5);
+    check('K7 0 個にすると履歴・右上の円盤が消え、保存 n=0、円盤 75 枚ともドラムの中', B.ui.historyNumbers().length === 0 && B.ui.topDisc() === null && B.ui.topDiscText() === '' && JSON.parse(localStorage.getItem(KEY)).n === 0 && inDrum(B) === 75);
+    back(w); ticks(B, 0.3);
+    check('K8 0 個での Backspace は何も起こさない（例外なし、n=0）', B.game.drawn.length === 0);
+    ({ w, B } = await boot(seed(75)));
+    back(w); ticks(B, 0.5);
+    check('K9 75 個（終了）からも取り消せて 74 個、また 1 回抽選できる（最後は 75）', B.game.drawn.length === 74 && (space(w), untilIdle(B), B.game.drawn.length === 75 && B.ui.topDiscText() === '75'));
+    ({ w, B } = await boot(seed(15)));
+    back(w); ticks(B, 0.3); const saved = localStorage.getItem(KEY);
+    ({ w, B } = await boot(saved));
+    check('K10 取り消し後に再読み込みしても 14 個のまま（右上の円盤も 14）', B.game.drawn.length === 14 && B.ui.topDiscText() === '14' && inDrum(B) === 61);
+  }
+
+  // ===== 7 デバッグパネル（D） =====
+  {
+    ({ w, B } = await boot(seed(12)));
+    const P = () => w.document.getElementById('dbg');
+    check('B1 既定では閉じている（見えない）', !!P() && !vis(P()));
+    const acts = ['p1', 'p10', 'to30', 'to75', 'undo', 'reset', 'speed', 'table'];
+    dKey(w); B.tick(0.1);
+    const have = acts.filter(a => dbgBtn(w, a));
+    check('B2 D で開く。ボタン 8 個（p1, p10, to30, to75, undo, reset, speed, table）', vis(P()) && have.length === 8, 'have=' + have.join());
+    const r = P().getBoundingClientRect(), g = w.document.getElementById('gl').getBoundingClientRect();
+    check('B3 左下にある：パネルの左端が画面の左 35% 以内、下端が画面の下 40% 以内', r.left - g.left <= 0.35 * g.width && r.bottom >= g.top + 0.6 * g.height, JSON.stringify([r.left, r.bottom].map(Math.round)));
+    const press = a => { dbgBtn(w, a) && dbgBtn(w, a).click(); B.tick(0.1); };
+    press('to30');
+    check('B4 「30 個にする」：ちょうど 30 個（クリックが抽選にならない）、円盤 30 枚が外、履歴は 21〜30、右上は 30、保存 n=30、演出なし（busy でない）', B.game.drawn.length === 30 && outs(B) === 30 && inDrum(B) === 45 && B.ui.historyNumbers().join() === ID.slice(20, 30).join() && B.ui.topDiscText() === '30' && JSON.parse(localStorage.getItem(KEY)).n === 30 && !B.game.busy, 'drawn=' + B.game.drawn.length);
+    press('p10');
+    check('B5 +10：40 個（演出なし）、履歴 31〜40、右上は 40', B.game.drawn.length === 40 && outs(B) === 40 && B.ui.historyNumbers().join() === ID.slice(30, 40).join() && B.ui.topDiscText() === '40' && !B.game.busy);
+    press('to75');
+    check('B6 「75 個にする」：75 個（終了）、ドラムは空、履歴 66〜75、右上は 75', B.game.drawn.length === 75 && outs(B) === 75 && B.ui.historyNumbers().join() === ID.slice(65, 75).join() && B.ui.topDiscText() === '75');
+    press('to30');
+    check('B7 75 → 30 にも戻せる：円盤 30 枚が外、45 枚がドラムに戻る', B.game.drawn.length === 30 && outs(B) === 30 && inDrum(B) === 45);
+    press('undo');
+    check('B8 取り消しボタン：29 個、円盤 30 がドラムに戻る', B.game.drawn.length === 29 && !B.world.discs[29].out && B.ui.topDiscText() === '29');
+    press('p1'); const tp1 = untilIdle(B);
+    check('B9 +1：普通の演出（5.0 秒以上かからず 0.25x で 1〜1.8 秒）で 1 個増える（30 個、右上は 30）', B.game.drawn.length === 30 && B.ui.topDiscText() === '30' && tp1 >= 1.0 && tp1 <= 1.8, 't=' + tp1.toFixed(2));
+    press('speed');
+    check('B10 速さボタン：0.25 → 1 に切り替わる（ui.speed()）', B.ui.speed() === 1);
+    press('speed');
+    check('B11 もう一度で 0.25 に戻る', B.ui.speed() === 0.25);
+    press('table');
+    check('B12 全体表ボタンで表が開く（30 / 75）', vis(w.document.getElementById('table')) && /30\s*\/\s*75/.test(w.document.getElementById('table-count').textContent));
+    hKey(w); B.tick(0.1);
+    press('reset');
+    { const i = w.document.getElementById('reset-input'); i.value = 'リセット'; i.dispatchEvent(new w.Event('input', { bubbles: true })); w.document.getElementById('reset-run').click(); }   // 確認のポップアップで「リセット」と入力して実行
+    B.tick(0.1);
+    check('B13 リセットボタン：0 個、履歴・右上の円盤なし、円盤 75 枚ともドラム内', B.game.drawn.length === 0 && B.ui.historyNumbers().length === 0 && B.ui.topDisc() === null && inDrum(B) === 75);
+    dKey(w); B.tick(0.1);
+    check('B14 もう一度 D で閉じる。閉じていれば何も見えない', !vis(P()));
+    // 30・50・75 個のとき、画面の要素が重ならない
+    for (const k of [30, 50, 75]) {
+      B.game.setCount && 0; ({ w, B } = await boot(seed(k)));
+      const hr = B.ui.historyRects(), tp = B.ui.topDisc(), sa = B.santa.screen(), d = B.drum.screen();
+      const pts = hr.flatMap(r => [[r.x + r.w / 2, r.y + r.h / 2], [r.x + r.w * 0.3, r.y + r.h * 0.3], [r.x + r.w * 0.7, r.y + r.h * 0.7]]);
+      check(`B15-${k} ${k} 個：履歴 10 個・右上の円盤が画面内で重ならず、飾りに隠れず、ドラムの円盤数は ${75 - k}`, hr.length === 10 && tp && inside(tp) && hr.every(r => inside(r) && !overlap(r, tp) && !overlap(r, sa)) && pts.every(([x, y]) => B.pick(x, y) === 'history') && B.pick(cen(tp).x, cen(tp).y) === 'topdisc' && inDrum(B) === 75 - k);
+    }
+  }
+
+  // ===== 8 読み込みが 20 秒を超えたあと成功しても、エラーが残らない =====
+  {
+    if (frame) frame.remove(); localStorage.removeItem(KEY);
+    frame = document.createElement('iframe'); frame.src = 'm4-late.html?ss=0.5&manual=1'; document.getElementById('host').appendChild(frame);
+    let shown = false; const t0 = Date.now();
+    while (Date.now() - t0 < 120000) {
+      try { const d = frame.contentWindow.document, e = d.getElementById('err'); if (e && !e.hidden) shown = true; if (frame.contentWindow.__ready) break; } catch { /* 書き換え中 */ }
+      await sleep(50);
+    }
+    const w2 = frame.contentWindow, e2 = w2.document.getElementById('err');
+    check('E0 前提：読み込み中に #err が一度は見えた（見張りが先に働いた）。読み込みが速い環境（キャッシュ無効のサーバーなど）では、見張りより先に終わることがあり、そのときは見えなくてよい（E1 が本体）', shown || !!w2.__ready, shown ? '' : '見張りより先に読み込みが終わった');
+    check('E1 読み込みに成功したら #err は必ず消える（hidden）、#loading も消える', !!w2.__ready && e2.hidden && w2.document.getElementById('loading').hidden);
+  }
+
+  // ===== 9 CPU 時間（M3 より悪化していない）。M3 の実測（ss=0.5・manual、中央値）：静止 5.2〜5.6ms、抽選中 6.5〜7.1ms。許容は +30%：静止 7.3ms、抽選中 9.2ms。重い PC では最小値を採る =====
+  {
+    ({ w, B } = await boot(seed(20), undefined, 1));
+    const run = (n, dt) => { const a = []; for (let i = 0; i < n; i++) { const t = performance.now(); B.tick(dt); a.push(performance.now() - t); } return a; };
+    const idle = Math.min(...[0, 1, 2].map(() => med(run(40, 1 / 60))));
+    const draws = [];
+    for (let r = 0; r < 2; r++) { space(w); const a = []; let g = 0; while (B.game.busy && g < 300) { a.push(...run(1, 1 / 20)); g++; } draws.push(med(a)); }
+    const draw = Math.min(...draws);
+    check('Z1 静止時のフレームの CPU 時間（中央値の最小）≤ 7.3ms', idle <= 7.3, idle.toFixed(2) + 'ms');
+    check('Z2 抽選中（新しい 5〜6 秒の演出）のフレームの CPU 時間（中央値の最小）≤ 9.2ms', draw <= 9.2, draw.toFixed(2) + 'ms');
+  }
+  document.getElementById('summary').textContent = failed ? 'FAILED ' + failed : 'ALL PASSED';
+})().catch(e => { check('X0 例外なし', false, String(e && e.stack || e)); document.getElementById('summary').textContent = 'FAILED ' + failed; });
+</script></body></html>

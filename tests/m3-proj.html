@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><title>m3-proj test</title>
+<style>body{margin:0;font:14px monospace;background:#fff}iframe{border:0;display:block}#out div{padding:2px 8px}.PASS{color:#070}.FAIL{color:#b00}</style></head>
+<body>
+<!-- m3 投影仕上げの自動検査。開く：http://127.0.0.1:8765/tests/m3-proj.html 。結果は #summary と #out（get_page_text で読む）。所要は 3〜6 分。
+     index.html は ?ss=0.5&manual=1 で開く（m2-flow と同じ。時間は tick(dt) だけで進む）。m2 の契約（window.__bingo の game, ui, world, drum, santa, tick）に加え、m3 の契約：
+       __bingo.snow.count()      降る雪（小さな白い粒）の粒の数。40〜400。
+       __bingo.snow.checksum()   雪の全粒の位置の合計（数）。tick で動けば変わる。粒の数は変わらない（落ちた粒は上から戻る）。
+       __bingo.ui.topDiscDigitScreen()    右上の円盤があるときの数字の外接矩形 { x, y, w, h }（1280x720 上）。
+       __bingo.ui.historyDigitScreen()  履歴の一番新しい円盤の、数字の外接矩形（同上）。
+     投影向け（js/main.js または js/ui.js に実装）：
+       キー F（code 'KeyF'）：document.documentElement.requestFullscreen() を 1 回呼ぶ。すでに document.fullscreenElement があれば document.exitFullscreen() を呼ぶ。抽選はしない。
+       カーソル：マウスが 3 秒（2.5〜4.5 秒の範囲）動かないと document.body に class "idle" を付け、#gl の cursor が none になる。mousemove で外す。
+       レターボックス：#gl は 16:9 を保って画面中央に収まる（style.css）。
+     OPERATION.md・S 系の検査は node tests/m3-static.test.mjs 。fps は tests/perf.html 。 -->
+<h3 id="summary">running…</h3><div id="out"></div><div id="host"></div>
+<script>
+const out = document.getElementById('out'); let failed = 0;
+const check = (n, ok, d) => { if (!ok) failed++; const e = document.createElement('div'); e.className = ok ? 'PASS' : 'FAIL'; e.textContent = (ok ? 'PASS ' : 'FAIL ') + n + (d ? '  ' + d : ''); out.appendChild(e); };
+const KEY = 'crush-bingo-paper-v1';
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+let frame = null;
+async function boot(saved, size = [1280, 720], url = '../index.html?ss=0.5&manual=1') {
+  if (frame) frame.remove();
+  if (saved === undefined) localStorage.removeItem(KEY); else localStorage.setItem(KEY, saved);
+  frame = document.createElement('iframe'); frame.style.width = size[0] + 'px'; frame.style.height = size[1] + 'px'; frame.src = url; document.getElementById('host').appendChild(frame);
+  const t0 = Date.now(); while (Date.now() - t0 < 120000 && !(frame.contentWindow.__ready)) await sleep(200);
+  if (frame.contentWindow.__bingo && frame.contentWindow.__bingo.ui && frame.contentWindow.__bingo.ui.setSpeed) frame.contentWindow.__bingo.ui.setSpeed(0.25);
+  return { w: frame.contentWindow, B: frame.contentWindow.__bingo };
+}
+const key = (w, type, o) => w.dispatchEvent(new w.KeyboardEvent(type, { bubbles: true, cancelable: true, ...o }));
+const space = w => key(w, 'keydown', { code: 'Space', key: ' ' });
+const ticks = (B, sec, dt = 1 / 20) => { for (let t = 0; t < sec - 1e-9; t += dt) B.tick(dt); };
+const untilIdle = (B, max = 9, dt = 1 / 20) => { let t = 0; while (B.game.busy && t < max) { B.tick(dt); t += dt; } return t; };
+const rect = w => w.document.getElementById('gl').getBoundingClientRect();
+const near = (a, b, e) => Math.abs(a - b) <= e;
+
+(async () => {
+  let { w, B } = await boot();
+  check('M0 __bingo と m3 の契約（snow, ui.topDiscDigitScreen, ui.historyDigitScreen）がある', !!(B && B.snow && B.snow.count && B.snow.checksum && B.ui.topDiscDigitScreen && B.ui.historyDigitScreen));
+
+  // ===== 雪 =====
+  if (B && B.snow) {
+    const c0 = B.snow.count(), s0 = B.snow.checksum(); ticks(B, 1);
+    check('M1 雪：粒の数 40〜400、1 秒の tick で位置が動き、粒の数は変わらない', c0 >= 40 && c0 <= 400 && B.snow.checksum() !== s0 && B.snow.count() === c0, 'count=' + c0);
+    ticks(B, 30);
+    check('M2 雪：30 秒たっても粒が残る（落ちた粒は上から戻る）、位置の合計が有限', B.snow.count() === c0 && Number.isFinite(B.snow.checksum()));
+  } else { check('M1 雪（契約なし）', false); check('M2 雪（契約なし）', false); }
+
+  // ===== 札・履歴の数字の大きさ（離れた席から） =====
+  if (B && B.ui.topDiscDigitScreen) {
+    space(w); untilIdle(B);
+    const p = B.ui.topDiscDigitScreen(), h = B.ui.historyDigitScreen();
+    check('M3 右上の円盤の数字の高さ ≥ 画面の高さの 5.5%（円盤の直径が約 21% のため。1080p で 59px 以上）、画面内', p.h / 720 >= 0.055 && p.x >= 0 && p.y >= 0 && p.x + p.w <= 1280 && p.y + p.h <= 720, JSON.stringify(p));
+    check('M4 履歴の数字の高さ ≥ 画面の高さの 3.5%（1080p で 38px 以上）、画面内', h.h / 720 >= 0.035 && h.x >= 0 && h.y >= 0 && h.x + h.w <= 1280 && h.y + h.h <= 720, JSON.stringify(h));
+    const sa = B.ui.coinHand(), iw = Math.max(0, Math.min(p.x + p.w, sa.x + sa.w) - Math.max(p.x, sa.x)), ih = Math.max(0, Math.min(p.y + p.h, sa.y + sa.h) - Math.max(p.y, sa.y)), ov = iw * ih / (p.w * p.h);
+    check('M5 コインの数字の外接矩形のうち、握る手に重なるのは 15% 以下（指が縁をまたぐだけ。数字は読める）', ov <= 0.15, ov.toFixed(3));
+  } else { check('M3 札の数字（契約なし）', false); check('M4 履歴の数字（契約なし）', false); check('M5 札とサンタ（契約なし）', false); }
+
+  // ===== 投影向け：F キー、カーソル、レターボックス =====
+  {
+    ({ w, B } = await boot());
+    let req = 0, ex = 0;
+    w.document.documentElement.requestFullscreen = () => { req++; return Promise.resolve(); };
+    w.document.exitFullscreen = () => { ex++; return Promise.resolve(); };
+    const n0 = B.game.drawn.length;
+    key(w, 'keydown', { code: 'KeyF', key: 'f' }); ticks(B, 0.1);
+    check('M6 F キーで requestFullscreen を 1 回呼ぶ（抽選はしない）', req === 1 && ex === 0 && B.game.drawn.length === n0, `req=${req} ex=${ex}`);
+    Object.defineProperty(w.document, 'fullscreenElement', { get: () => w.document.documentElement, configurable: true });
+    key(w, 'keydown', { code: 'KeyF', key: 'f' }); ticks(B, 0.1);
+    check('M7 全画面中の F キーで exitFullscreen を 1 回呼ぶ', req === 1 && ex === 1, `req=${req} ex=${ex}`);
+
+    const idle = () => w.document.body.classList.contains('idle'), cur = () => w.getComputedStyle(w.document.getElementById('gl')).cursor;
+    w.dispatchEvent(new w.MouseEvent('mousemove', { bubbles: true }));
+    await sleep(1800);
+    check('M8 マウスが止まって 1.8 秒ではカーソルは見えている（idle なし、cursor≠none）', !idle() && cur() !== 'none', cur());
+    await sleep(3000);
+    check('M9 動かさず 4.8 秒でカーソルが消える（body.idle、#gl の cursor が none）', idle() && cur() === 'none', 'idle=' + idle() + ' cursor=' + cur());
+    w.dispatchEvent(new w.MouseEvent('mousemove', { bubbles: true }));
+    check('M10 マウスを動かすとすぐ戻る', !idle() && cur() !== 'none');
+
+    for (const [sw, sh] of [[1000, 900], [2000, 800], [1920, 1080]]) {
+      ({ w, B } = await boot(undefined, [sw, sh])); const r = rect(w), ar = r.width / r.height;
+      check(`M11 レターボックス ${sw}x${sh}：#gl は 16:9（±0.01）、はみ出さず、中央（余白の左右・上下の差 ≤ 1px）`,
+        near(ar, 16 / 9, 0.01) && r.width <= sw + 0.5 && r.height <= sh + 0.5 && near(r.left, sw - r.right, 1) && near(r.top, sh - r.bottom, 1) && (near(r.width, sw, 1) || near(r.height, sh, 1)), JSON.stringify([r.left, r.top, r.width, r.height].map(Math.round)));
+    }
+  }
+
+  // ===== 75 回通し（Space だけ）。40 回目で再読み込み、続きから =====
+  {
+    ({ w, B } = await boot());
+    const shown = [], order = B.game.order;
+    for (let i = 0; i < 40; i++) { space(w); untilIdle(B); shown.push(+B.ui.topDiscText()); }
+    const saved = localStorage.getItem(KEY);
+    check('M12 Space 40 回：札の数字が順番（保存の order の先頭 40 個）どおりで、重複なし', shown.join() === order.slice(0, 40).join() && new Set(shown).size === 40);
+    ({ w, B } = await boot(saved));
+    check('M13 再読み込みで続きから：drawn は 40 個で同じ並び、履歴は直近 10 個、出た円盤は 40 枚ドラムの外', B.game.drawn.join() === order.slice(0, 40).join() && B.ui.historyNumbers().join() === order.slice(30, 40).join() && B.world.discs.filter(d => d.out).length === 40);
+    for (let i = 40; i < 75; i++) { space(w); untilIdle(B); shown.push(+B.ui.topDiscText()); }
+    const sorted = [...shown].sort((a, b) => a - b);
+    check('M14 続けて 75 回：札に出た数字が 1〜75 を 1 回ずつ（重複 0、欠け 0）', shown.length === 75 && sorted.every((v, i) => v === i + 1) && shown.join() === order.join(), 'unique=' + new Set(shown).size);
+    const last = B.ui.topDiscText(), d0 = B.game.drawn.length;
+    space(w); ticks(B, 2);
+    check('M15 76 回目の Space は反応しない：drawn=75、busy でない、札は 75 回目のまま、回転は静止速度', B.game.drawn.length === 75 && d0 === 75 && !B.game.busy && B.ui.topDiscText() === last && B.ui.spin() < 0.5, 'spin=' + B.ui.spin());
+    check('M16 履歴は最後の 10 個（66〜75 番目）', B.ui.historyNumbers().join() === order.slice(65, 75).join());
+  }
+
+  // ===== ネット無し =====
+  {
+    ({ w, B } = await boot());
+    const res = w.performance.getEntriesByType('resource').map(e => e.name), origin = w.location.origin;
+    const ext = res.filter(u => !u.startsWith(origin) && !u.startsWith('data:') && !u.startsWith('blob:'));
+    check('M17 読み込んだ物（resource）はすべて同じ場所（vendor/・js/ など）。外部ホスト 0 件、5 件以上読んだ', ext.length === 0 && res.length >= 5, `total=${res.length} external=${ext.join(' ')}`);
+    frame.remove(); frame = document.createElement('iframe'); frame.style.width = '1280px'; frame.style.height = '720px'; frame.src = 'm3-err.html'; document.getElementById('host').appendChild(frame);
+    await sleep(4000); w = frame.contentWindow;
+    const err = w.document.getElementById('err');
+    check('M18 vendor/ が読めないとき：#err が見え、日本語で vendor/ を案内する（「読み込みに失敗」「vendor/」）', !err.hidden && /読み込みに失敗/.test(err.textContent) && /vendor\//.test(err.textContent), err.textContent.slice(0, 60));
+  }
+  document.getElementById('summary').textContent = failed ? 'FAILED ' + failed : 'ALL PASSED';
+})().catch(e => { check('M99 例外なし', false, String(e && e.stack || e)); document.getElementById('summary').textContent = 'FAILED ' + failed; });
+</script></body></html>
