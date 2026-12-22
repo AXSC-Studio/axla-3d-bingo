@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><title>m2-flow test</title>
+<style>body{margin:0;font:14px monospace;background:#fff}iframe{width:1280px;height:720px;border:0;display:block}#out div{padding:2px 8px}.PASS{color:#070}.FAIL{color:#b00}</style></head>
+<body>
+<!-- m2 抽選の流れの自動検査。開く：http://127.0.0.1:8765/tests/m2-flow.html 。結果は #summary と #out（get_page_text で読む）。実行は 2〜4 分。
+     index.html は ?ss=0.5&manual=1 で開く。manual=1 のとき requestAnimationFrame の自走をやめ、時間は tick(dt) だけで進む（テストが決める）。
+     契約：window.__bingo（__ready の後）に以下を足す（m1 の world, discs, drum.screen, tick はそのまま）：
+       game   = createGame の戻り値（js/game.js）
+       ui.topDiscText()      札が見えているとき表示中の数字の文字列、見えていなければ ''
+       ui.historyNumbers() 手前の雪の帯に並んだ小さな円盤の数字（左＝古い、右＝新しい）の配列（数値）
+       ui.spin()           今のドラム回転速度（rad/s。world.setDrumSpin に最後に渡した値）
+       santa.screen()      ひよこサンタの 1280x720 上の外接矩形 { x, y, w, h }
+       santa.waves()       手を振った回数の累計（抽選 1 回ごとに +1）
+       santa.sway()        静止時の揺れの角度（rad、時間で変わる）
+     入力：キーは window へ KeyboardEvent（code 'Space'）、クリックは canvas#gl へ MouseEvent('click', bubbles)。
+     時間：抽選の演出は tick(dt) で進む。
+     演出の長さ（m4 で更新）：速さ 1x のとき抽選 1 回の busy は tick 時間で 5.0〜6.0 秒。ui.setSpeed(k)（m4 契約）。plateText は m4 で topDiscText に改名（札→右上の円盤）。 -->
+<h3 id="summary">running…</h3><div id="out"></div>
+<div id="host"></div>
+<script>
+const out = document.getElementById('out'); let failed = 0;
+const check = (n, ok, d) => { if (!ok) failed++; const e = document.createElement('div'); e.className = ok ? 'PASS' : 'FAIL'; e.textContent = (ok ? 'PASS ' : 'FAIL ') + n + (d ? '  ' + d : ''); out.appendChild(e); };
+const KEY = 'crush-bingo-paper-v1', ID = Array.from({ length: 75 }, (_, i) => i + 1);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+let frame = null;
+async function boot(saved) {
+  if (frame) frame.remove();
+  if (saved === undefined) localStorage.removeItem(KEY); else localStorage.setItem(KEY, typeof saved === 'string' ? saved : JSON.stringify(saved));
+  frame = document.createElement('iframe'); frame.src = '../index.html?ss=0.5&manual=1'; document.getElementById('host').appendChild(frame);
+  const t0 = Date.now(); while (Date.now() - t0 < 120000 && !(frame.contentWindow.__ready)) await sleep(200);
+  const w = frame.contentWindow; return { w, B: w.__bingo };
+}
+const seed = n => ({ v: 1, order: ID, n });
+const key = (w, type, o) => w.dispatchEvent(new w.KeyboardEvent(type, { bubbles: true, cancelable: true, ...o }));
+const space = (w, o = {}) => key(w, 'keydown', { code: 'Space', key: ' ', ...o });
+const click = w => w.document.getElementById('gl').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+const ticks = (B, sec, dt = 1 / 20) => { for (let t = 0; t < sec - 1e-9; t += dt) B.tick(dt); };
+const untilIdle = (B, max = 9, dt = 1 / 20) => { let t = 0; while (B.game.busy && t < max) { B.tick(dt); t += dt; } return t; };
+const outs = B => B.world.discs.filter(d => d.out && !d.ejecting).length;
+const ejecting = B => B.world.discs.filter(d => d.ejecting).length;
+
+(async () => {
+  // ===== 1 起動と最初の抽選（乱数の順番） =====
+  let { w, B } = await boot();
+  check('F1 起動し window.__bingo に game / ui / santa が出ている', !!(B && B.game && B.ui?.topDiscText && B.ui?.historyNumbers && B.ui?.spin && B.santa?.screen && B.santa?.waves && B.santa?.sway));
+  if (!(B && B.game && B.ui && B.santa)) { document.getElementById('summary').textContent = 'FAILED ' + failed; return; }
+  check('F2 新規開始：drawn=[]、円盤は 0 枚 out、札なし、履歴なし', B.game.drawn.length === 0 && outs(B) === 0 && B.ui.topDiscText() === '' && B.ui.historyNumbers().length === 0);
+  B.ui.setSpeed(1);   // m4：この区間だけ実時間の演出（約 5〜6 秒）で測る。他の区間は 0.25x で飛ばす
+  const base = B.ui.spin(), s0 = B.santa.waves();
+  space(w);
+  const n1 = B.game.drawn[0], id1 = n1 - 1;
+  check('F3 Space で 1 回抽選：drawn は 1 個（1〜75）、busy', B.game.drawn.length === 1 && n1 >= 1 && n1 <= 75 && B.game.busy);
+  let peak = 0, maxEj = 0, plateAt = null, t = 0, ejDone = null;
+  while (B.game.busy && t < 9) {
+    B.tick(1 / 20); t += 1 / 20; peak = Math.max(peak, B.ui.spin()); maxEj = Math.max(maxEj, ejecting(B));
+    if (plateAt === null && B.ui.topDiscText() !== '') plateAt = t; if (ejDone === null && B.world.discs[id1].out) ejDone = t;
+  }
+  check('F4 演出（busy）は tick 時間で 5.0〜6.0 秒（m4 で 1.0〜4.0 から更新）', t >= 5.0 && t <= 6.0, 't=' + t.toFixed(2));
+  check('F5 出るのは対応する円盤だけ：discs[n−1] が out、outCount=1、他は out でない', B.world.discs[id1].out && B.world.outCount === 1 && outs(B) === 1);
+  check('F6 二重に出ない：演出中の ejecting は常に 1 枚以下', maxEj <= 1, 'max=' + maxEj);
+  check('F7 回転が速まる：演出中の spin の最大 ≥ 基準×2（基準=' + base.toFixed(2) + '）、終了後は基準の ±0.1 に戻る', peak >= base * 2 && Math.abs(B.ui.spin() - base) <= 0.1, 'peak=' + peak.toFixed(2) + ' after=' + B.ui.spin().toFixed(2));
+  check('F8 右上の円盤に数字が出る：演出中に topDiscText が出て、終了時に String(n)', plateAt !== null && B.ui.topDiscText() === String(n1), 'at=' + plateAt + ' text=' + B.ui.topDiscText());
+  check('F9 札は数秒表示：次の抽選まで 3 秒待っても同じ数字のまま', (ticks(B, 3), B.ui.topDiscText() === String(n1)));
+  check('F10 抽選 1 回でサンタが手を振る：waves +1', B.santa.waves() === s0 + 1, 'waves=' + B.santa.waves());
+  // ===== 2 連打・リピート・クリック =====
+  click(w); const n2 = B.game.drawn[1];
+  const before = B.game.drawn.length;
+  for (let i = 0; i < 10; i++) { space(w); click(w); B.tick(1 / 60); }
+  check('F11 クリックで 2 回目が始まり、連打（Space×10 とクリック×10）しても演出中は 2 個のまま', before === 2 && B.game.drawn.length === 2 && ejecting(B) <= 1 && B.world.outCount <= 2, 'drawn=' + B.game.drawn.length);
+  untilIdle(B);
+  check('F12 札が入れ替わる：2 回目の数字が表示される', B.ui.topDiscText() === String(n2) && n2 !== n1 && B.world.outCount === 2, 'text=' + B.ui.topDiscText());
+  space(w, { repeat: true });
+  check('F13 キーリピート（repeat:true）の Space では抽選しない', B.game.drawn.length === 2 && !B.game.busy);
+  // ===== 3 履歴 =====
+  ({ w, B } = await boot(seed(12)));
+  check('F14 履歴：12 個出ている状態で起動すると 3..12 の 10 個が左から古い順に並ぶ', B.ui.historyNumbers().join() === '3,4,5,6,7,8,9,10,11,12', B.ui.historyNumbers().join());
+  space(w); untilIdle(B);
+  check('F15 13 個目（13）の後：4..13 の 10 個（古い物は左へ送り、左端が消える）', B.ui.historyNumbers().join() === '4,5,6,7,8,9,10,11,12,13', B.ui.historyNumbers().join());
+  ({ w, B } = await boot(seed(3)));
+  check('F16 3 個なら 3 個だけ並ぶ（1,2,3）', B.ui.historyNumbers().join() === '1,2,3');
+  // ===== 4 保存と復元 =====
+  ({ w, B } = await boot());
+  for (let i = 0; i < 4; i++) { space(w); untilIdle(B); }
+  const saved = JSON.parse(localStorage.getItem(KEY)), drawn4 = B.game.drawn.join();
+  check('F17 4 回後に localStorage[crush-bingo-paper-v1] が {v:1, order(75), n:4}', saved && saved.v === 1 && saved.n === 4 && saved.order.length === 75 && saved.order.slice(0, 4).join() === drawn4);
+  ({ w, B } = await boot(saved));
+  check('F18 再読み込みで続きから：drawn 一致、出た 4 枚だけ円盤が out（ドラムの外）、残り 71 枚はドラム内', B.game.drawn.join() === drawn4 && outs(B) === 4 && B.world.discs.filter(d => !d.out).length === 71 && B.game.drawn.every(n => B.world.discs[n - 1].out) && B.ui.historyNumbers().join() === drawn4);
+  check('F19 復元後も抽選できる：次は order[4] で、復元した 4 枚は動かない', (space(w), B.game.drawn.length === 5 && B.game.drawn[4] === saved.order[4]));
+  untilIdle(B);
+  // ===== 5 壊れた保存 =====
+  ({ w, B } = await boot('{bad json'));
+  check('F20 壊れた保存は無視して新規開始（drawn=[]、out=0）、エラー表示なし', B.game.drawn.length === 0 && outs(B) === 0 && w.document.getElementById('err').hidden);
+  // ===== 6 75 回で止まる =====
+  ({ w, B } = await boot(seed(74)));
+  space(w); untilIdle(B);
+  check('F21 74 個の状態から 1 回で 75 個（最後は 75）、全円盤が out', B.game.drawn.length === 75 && B.game.drawn[74] === 75 && outs(B) === 75 && B.ui.topDiscText() === '75');
+  const w0 = B.santa.waves(); space(w); click(w); ticks(B, 1);
+  check('F22 75 回の後は反応しない（Space・クリック後も drawn=75、busy でない、手も振らない）', B.game.drawn.length === 75 && !B.game.busy && B.santa.waves() === w0);
+  // ===== 7 リセットは m8-flow.html（確認のポップアップ）で検査する =====
+  ({ w, B } = await boot(seed(6)));
+  // ===== 8 サンタ =====
+  const sc = B.drum.screen(), sa = B.santa.screen();
+  check('F28 サンタはドラムの右隣：左端 ≥ ドラム中心＋0.9×半径、画面内（右端 ≤ 1270、上下 0〜720）、高さ 120〜400px', sa.x >= sc.cx + 0.9 * sc.r && sa.x + sa.w <= 1270 && sa.y >= 0 && sa.y + sa.h <= 720 && sa.h >= 120 && sa.h <= 400, JSON.stringify(sa));
+  let lo = 9, hi = -9; for (let i = 0; i < 60; i++) { B.tick(1 / 20); const a = B.santa.sway(); lo = Math.min(lo, a); hi = Math.max(hi, a); }
+  check('F29 静止時もゆっくり揺れる：3 秒で揺れの幅 0.01〜0.2 rad', hi - lo >= 0.01 && hi - lo <= 0.2, 'range=' + (hi - lo).toFixed(3));
+  // ===== 9 文字・速度 =====
+  const txt = w.document.body.innerText.replace(/Christmas Bingo/gi, '');
+  check('F30 画面の文字は数字と帯のみ（B-I-N-G-O・他社商標 なし、DOM に数字以外の英字なし。例外：スポンサー表示 Sponsor・DONUTS・KOTA（m7a））', !/Sim[C]ity/i.test(txt) && !/[A-Za-z]/.test(txt.replace(/Sponsor|DONUTS|KOTA/g, '').replace(/\s/g, '')) && /^\d*$/.test(B.ui.topDiscText()), JSON.stringify(txt.trim().slice(0, 40)));
+  space(w); const t1 = performance.now(); let nt = 0; while (B.game.busy && nt < 200) { B.tick(1 / 30); nt++; } const ms = (performance.now() - t1) / Math.max(1, nt);
+  check('F31 抽選演出中の 1 フレームの CPU 時間 平均 < 33ms', ms < 33, ms.toFixed(1) + 'ms');
+  document.getElementById('summary').textContent = failed ? 'FAILED ' + failed : 'ALL PASSED';
+})().catch(e => { check('F0 例外なし', false, String(e && e.stack || e)); document.getElementById('summary').textContent = 'FAILED ' + failed; });
+</script></body></html>

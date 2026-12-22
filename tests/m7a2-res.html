@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><title>m7a2-res</title>
+<style>body{margin:0;background:#222;color:#ddd;font:12px monospace}#g{display:grid;grid-template-columns:repeat(2,400px);gap:6px;padding:6px}canvas{display:block;width:400px;height:250px}#host{position:absolute;left:-9999px}</style></head>
+<body>
+<!-- 解像度の前後比較（撮影ページ）。?which=before：ss=1（旧：内部 1920）、?which=after：窓に合わせた ss。窓 1280×720（dpr 2 なら物理 2560）の同じ場所 4 か所（ギフトの箱・帯の文字・ドラムの縁・コイン）を、物理ピクセル等倍（CSS の 2 倍）で並べる。 -->
+<div id="info"></div><div id="g"></div><div id="host"></div>
+<script>
+(async () => {
+  const which = new URLSearchParams(location.search).get('which') || 'after';
+  localStorage.setItem('crush-bingo-paper-v1', JSON.stringify({ v: 1, order: Array.from({ length: 75 }, (_, i) => i + 1), n: 12 }));
+  const f = document.createElement('iframe'); f.style.width = '1280px'; f.style.height = '720px'; f.style.border = '0';
+  f.src = '../index.html?manual=1'; document.getElementById('host').appendChild(f);
+  const t0 = Date.now(); while (Date.now() - t0 < 100000 && !f.contentWindow.__ready) await new Promise(r => setTimeout(r, 200));
+  const w = f.contentWindow, B = w.__bingo, st = w.__card.stage;
+  if (which === 'before') st.setSs(1);
+  for (let i = 0; i < 3; i++) B.tick(0.016);
+  const src = w.document.getElementById('gl'), k = src.width / 1280, dpr = w.devicePixelRatio;
+  const bmp = document.createElement('canvas'); bmp.width = src.width; bmp.height = src.height; bmp.getContext('2d').drawImage(src, 0, 0);
+  const regions = [['gift', 320, 500, 200, 125], ['band', 540, 40, 200, 125], ['drum-rim', 380, 300, 200, 125], ['coin', 1090, 340, 200, 125]];
+  const grid = document.getElementById('g');
+  for (const [name, x, y, cw, ch] of regions) {
+    const c = document.createElement('canvas'); c.width = Math.round(cw * dpr); c.height = Math.round(ch * dpr);
+    const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(bmp, x * k, y * k, cw * k, ch * k, 0, 0, c.width, c.height);
+    grid.appendChild(c);
+  }
+  document.getElementById('info').textContent = `READY ${which} canvas=${src.width}x${src.height} dpr=${dpr} 倍率(表示÷内部)=${(1280 * dpr / src.width).toFixed(3)}  regions: ${regions.map(r => r[0]).join(' | ')}`;
+})();
+</script></body></html>

@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><title>m7a2-quality test</title>
+<style>body{margin:0;font:14px monospace;background:#fff}iframe{width:1280px;height:720px;border:0;display:block}#out div{padding:2px 8px}.PASS{color:#070}.FAIL{color:#b00}.INFO{color:#555}.SKIP{color:#a60}</style></head>
+<body>
+<!-- m7a2 解像度の測定と基準（m7a-quality.html をこれに統合）。開く：http://127.0.0.1:8765/tests/m7a2-quality.html （ブラウザのペインを前面に。所要 約 60〜90 秒）。結果は #summary と #out。
+     第一原理：キャンバスの内部の大きさ（canvas.width）が、画面に出る物理ピクセル数（CSS の大きさ × devicePixelRatio）より小さいと、必ず引き伸ばされてぼやける。倍率 = 表示 ÷ 内部。
+     契約：__bingo.quality() → { ss, dpr, aa:{type,samples}, canvasW, canvasH, cssW, cssH, scale, level, cap, ssLog }
+            cssW/cssH = canvas の getBoundingClientRect の大きさ、scale = cssW × dpr ÷ canvasW（倍率。1 ならぼやけない）、level = 効果を軽くした段（0〜3）、cap = 内部の幅の上限（px）、ssLog = ss の変わり方の記録。
+          ?manual=1（ss を URL で決めない）のときも、起動時に窓に合わせ、窓の大きさが変わる（resize）たびに合わせ直す。
+     旧実装の実測は BASE（この Mac、2026-12-22。dpr 2・窓 1280×720 の iframe）。 -->
+<h3 id="summary">running…</h3><div id="out"></div><div id="host"></div>
+<script type="module">
+const out = document.getElementById('out'); let failed = 0;
+const add = (cls, t) => { const e = document.createElement('div'); e.className = cls; e.textContent = t; out.appendChild(e); };
+const check = (n, ok, d) => { if (!ok) failed++; add(ok ? 'PASS' : 'FAIL', (ok ? 'PASS ' : 'FAIL ') + n + (d ? '  ' + d : '')); };
+const info = t => add('INFO', 'INFO ' + t);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const CAP = 5120;
+const BASE = { texMedianW: 312, texTotalMiB: 422, loadSec: 49.3, idleMs: 27.7, drawMs: 88.0 };   // 旧実装の実測（2026-12-22）。idleMs・drawMs は B.tick 1 回の CPU ms の平均（1280×720 iframe・dpr 2・ss 2）。旧は自走で ss が 2→1→0.7 に落ちた（倍率 1.33→1.9）
+const host = document.getElementById('host');
+let frame = null;
+async function open(q, w = 1280, h = 720) {
+  if (frame) frame.remove();
+  localStorage.removeItem('crush-bingo-paper-v1');
+  frame = document.createElement('iframe'); frame.style.width = w + 'px'; frame.style.height = h + 'px'; frame.src = '../index.html' + q; host.appendChild(frame);
+  const t0 = performance.now(); while (performance.now() - t0 < 120000 && !frame.contentWindow.__ready) await sleep(200);
+  return { w: frame.contentWindow, B: frame.contentWindow.__bingo, loadSec: (performance.now() - t0) / 1000 };
+}
+// 表示される物理ピクセルと内部の大きさの倍率を、ページの値だけから独立に測る
+const measure = w => { const c = w.document.getElementById('gl'), r = c.getBoundingClientRect(), dpr = w.devicePixelRatio; return { cssW: r.width, cssH: r.height, dpr, canvasW: c.width, canvasH: c.height, scale: r.width * dpr / c.width, want: Math.min(CAP, r.width * dpr) }; };
+const fmt = o => JSON.stringify(o, (k, v) => typeof v === 'number' ? Math.round(v * 1000) / 1000 : v);
+try {
+  // ---------- 倍率（静的な大きさ）----------
+  let { w, B, loadSec } = await open('?manual=1');
+  const q = B && B.quality ? B.quality() : null, m = measure(w);
+  info(`dpr=${m.dpr} screen=${w.screen.width}x${w.screen.height} iframe=${w.innerWidth}x${w.innerHeight} canvas 内部=${m.canvasW}x${m.canvasH} 表示(CSS)=${m.cssW.toFixed(0)}x${m.cssH.toFixed(0)} 倍率(表示÷内部)=${m.scale.toFixed(3)} 読み込み=${loadSec.toFixed(1)}s`);
+  info('quality=' + JSON.stringify(q));
+  check('Q0 契約：quality() が cssW・cssH・scale・level・cap・ssLog を持つ', !!q && ['cssW', 'cssH', 'scale', 'level', 'cap', 'ssLog'].every(k => k in q) && q.cap >= 4096 && q.cap <= 5120);
+  check('Q1 ぼやけない：倍率（表示 ÷ 内部）が 0.95〜1.05。内部の幅は表示される物理ピクセル（上限 5120）に合っている', m.scale >= 0.95 && m.scale <= 1.05 || (m.cssW * m.dpr > CAP && m.canvasW >= 4096), `倍率=${m.scale.toFixed(3)}（旧は ss 固定 1920 幅のため dpr 2 の 1280 窓で 1.33）`);
+  check('Q2 AA：msaa で samples ≥ 4、または smaa', !!q && ((q.aa.type === 'msaa' && q.aa.samples >= 4) || q.aa.type === 'smaa'), q && JSON.stringify(q.aa));
+  // ---------- 窓の大きさの変更に追従（resize）----------
+  for (const [W, H] of [[1600, 900], [960, 540], [1500, 600], [1280, 720]]) {
+    frame.style.width = W + 'px'; frame.style.height = H + 'px';
+    await sleep(500); try { B.tick(0.016); } catch (e) { /* 契約外でも落とさない */ }
+    const r = measure(w);
+    check(`Q3 窓 ${W}×${H} に変えても倍率 0.95〜1.05（内部 ${r.canvasW}、表示 ${r.cssW.toFixed(0)}×${r.cssH.toFixed(0)}、物理 ${(r.cssW * r.dpr).toFixed(0)}）。内部の縦横比は 16:9`, r.scale >= 0.95 && r.scale <= 1.05 && Math.abs(r.canvasW / r.canvasH - 16 / 9) < 0.01, `倍率=${r.scale.toFixed(3)}`);
+  }
+  // ---------- 紙の絵（canvas の絵）の細かさ：表示される 1 ピクセルあたりの元の絵の画素 ----------
+  const sc = w.__card.stage.scene, cam = w.__card.stage.camera; sc.updateMatrixWorld(true); cam.updateMatrixWorld(true);
+  const E = cam.projectionMatrix.elements, V = cam.matrixWorldInverse.elements, cvW = w.document.getElementById('gl').width / 1280;
+  const items = [], seen = new Set(); let bytes = 0; const ws = [];
+  sc.traverseVisible(o => {
+    const mats = Array.isArray(o.material) ? o.material : o.material ? [o.material] : [];
+    for (const mm of mats) { const t = mm.map; if (!t || !t.image || !(t.image instanceof w.HTMLCanvasElement)) continue; if (!seen.has(t.uuid)) { seen.add(t.uuid); bytes += t.image.width * t.image.height * 4 * 1.33; ws.push(t.image.width); }
+      if (o.name === 'desk' || o.name === 'contact' || !o.geometry || o.isPoints || o.isInstancedMesh || o.isSprite) continue;
+      o.geometry.computeBoundingBox(); const b = o.geometry.boundingBox, M = o.matrixWorld.elements; let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9, ok = true;
+      for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y, b.max.y]) for (const z of [b.min.z, b.max.z]) {
+        const wx = M[0] * x + M[4] * y + M[8] * z + M[12], wy = M[1] * x + M[5] * y + M[9] * z + M[13], wz = M[2] * x + M[6] * y + M[10] * z + M[14];
+        const vx = V[0] * wx + V[4] * wy + V[8] * wz + V[12], vy = V[1] * wx + V[5] * wy + V[9] * wz + V[13], vz = V[2] * wx + V[6] * wy + V[10] * wz + V[14], vw = V[3] * wx + V[7] * wy + V[11] * wz + V[15];
+        const pw = E[3] * vx + E[7] * vy + E[11] * vz + E[15] * vw; if (pw <= 0) { ok = false; continue; }
+        const sx = ((E[0] * vx + E[4] * vy + E[8] * vz + E[12] * vw) / pw + 1) / 2 * 1280, sy = (1 - (E[1] * vx + E[5] * vy + E[9] * vz + E[13] * vw) / pw) / 2 * 720;
+        x0 = Math.min(x0, sx); x1 = Math.max(x1, sx); y0 = Math.min(y0, sy); y1 = Math.max(y1, sy);
+      }
+      if (!ok) continue; const sw = (x1 - x0) * cvW, sh = (y1 - y0) * cvW;
+      if (sw < 12 || sh < 12 || x1 < 0 || x0 > 1280 || y1 < 0 || y0 > 720) continue;
+      items.push({ name: o.name || o.parent?.name || '', mag: Math.max(sw, sh) / Math.max(t.image.width, t.image.height), area: sw * sh });
+    }
+  });
+  ws.sort((a, b) => a - b);
+  const tot = items.reduce((s, e) => s + e.area, 0), blur = items.filter(e => e.mag > 1.5).reduce((s, e) => s + e.area, 0), frac = tot ? blur / tot : 1;
+  const top = items.filter(e => e.mag > 1.5).sort((a, b) => b.area - a.area).slice(0, 5).map(e => `${e.name}:${e.mag.toFixed(1)}x`).join(' ');
+  info(`紙の絵：メッシュ ${items.length} 個、テクスチャ ${ws.length} 枚、幅の中央値=${ws[ws.length >> 1]}、最大=${ws[ws.length - 1]}、全体 ≈ ${(bytes / 1048576).toFixed(0)} MiB。拡大されている（1 画素の絵を 1.5 画素超に引き伸ばす）面積の割合=${(frac * 100).toFixed(0)}%  上位: ${top}`);
+  check('Q4 紙の部品の絵が拡大表示で粗くない：画面に出る面積のうち、絵が 1.5 倍超に引き伸ばされている部分が 25% 以下', frac <= 0.25, `${(frac * 100).toFixed(0)}%`);
+  check('Q5 メモリ：テクスチャ全体 ≤ 旧 × 1.5（633 MiB）、読み込み ≤ max(旧 × 1.6, 30 秒)', bytes / 1048576 <= BASE.texTotalMiB * 1.5 && loadSec <= Math.max(BASE.loadSec * 1.6, 30), `${(bytes / 1048576).toFixed(0)} MiB ${loadSec.toFixed(1)}s`);
+
+  // ---------- 負荷：B.tick 1 回の CPU 時間（静止・抽選中）----------
+  const avg = (B, n, dt) => { const t0 = performance.now(); for (let i = 0; i < n; i++) B.tick(dt); return (performance.now() - t0) / n; };
+  avg(B, 20, 1 / 60);
+  const idle = avg(B, 60, 1 / 60);
+  w.dispatchEvent(new w.KeyboardEvent('keydown', { code: 'Space', key: ' ', bubbles: true })); avg(B, 10, 1 / 30);
+  const draw = avg(B, 60, 1 / 30);
+  info(`CPU：静止 ${idle.toFixed(1)} ms / tick、抽選中 ${draw.toFixed(1)} ms / tick（旧 ${BASE.idleMs} / ${BASE.drawMs}）`);
+  if (BASE.idleMs) check('Q6 CPU 時間が旧より大きく悪化しない：静止・抽選中とも 旧 × 1.5 + 2 ms 以下（測定のゆれを見込む）', idle <= BASE.idleMs * 1.5 + 2 && draw <= BASE.drawMs * 1.5 + 2, `${idle.toFixed(1)} / ${draw.toFixed(1)}`);
+  else info('Q6 旧基準が未設定（BASE.idleMs・drawMs が 0）。旧実装で測った値を記録すること');
+
+  // ---------- 実運用（自走ループ）：読み込み中に ss が不当に下がらない・戻る ----------
+  ({ w, B, loadSec } = await open('?perf=1'));
+  const vis = document.visibilityState === 'visible', mm = measure(w), qq = B.quality();
+  info(`自走：visible=${vis} 倍率=${mm.scale.toFixed(3)} ss=${w.__perf.ss()} level=${qq.level} ssLog=${JSON.stringify(qq.ssLog)}`);
+  if (!vis) add('SKIP', 'SKIP Q7 タブが非表示。fps は測れない');
+  else {
+    await sleep(8000); w.__perf.reset(); await sleep(6000);
+    const st = w.__perf.stats(), now = measure(w), want = now.want / 1920;
+    info(`静止 6 秒：avgFps=${st.avgFps.toFixed(1)} p1LowFps=${st.p1LowFps.toFixed(1)} ss=${w.__perf.ss()}（窓に合う値 ${want.toFixed(3)}）倍率=${now.scale.toFixed(3)} level=${B.quality().level}`);
+    if (st.avgFps >= 55) check('Q7 静止で 55 fps 以上の余裕があるのに、倍率が 1.05 を超えたまま（＝ ss が低いまま）ではない。効果を軽くした段も 0 に戻っている', now.scale <= 1.05 && B.quality().level === 0, `倍率=${now.scale.toFixed(3)}`);
+    else check('Q7 余裕がないとき（< 55 fps）：土台の解像度より先に効果を軽くする。倍率が 1.05 を超える（ss が窓に合う値より低い）のは、効果を軽くしきった（level 3）あとだけ', now.scale <= 1.05 || B.quality().level === 3, `fps=${st.avgFps.toFixed(0)} level=${B.quality().level} 倍率=${now.scale.toFixed(3)}（旧は level が無く、ss を 2→0.7 まで下げて倍率 1.9）`);
+    const log = B.quality().ssLog || [], loadDown = log.filter(e => e.at === 'load' && e.ss < want - 0.05);
+    check('Q8 ssLog がある（ss の変わり方が読める）。余裕があるなら、読み込み中に ss を下げた記録が 1 回もない', !!B.quality().ssLog && (st.avgFps < 55 || loadDown.length === 0), JSON.stringify(log));
+  }
+} catch (e) { check('例外', false, String(e && e.stack || e).slice(0, 500)); }
+document.getElementById('summary').textContent = failed ? 'FAILED ' + failed : 'ALL PASS';
+</script></body></html>

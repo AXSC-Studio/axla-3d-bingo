@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Christmas Bingo</title>
+<!-- Crush Bingo（localStorage キー crush-bingo-paper-v1）。見た目と部品は axla-holiday-card（Felix Rieseberg 氏の Signable E-Card に着想を得て一部を写したもの）から。 -->
+<link rel="icon" href="data:,">
+<style>
+@font-face{font-family:"Playfair Display";font-weight:900;font-style:normal;font-feature-settings:"lnum";src:url(vendor/fonts/playfair-display-latin-900-normal.woff2) format("woff2")}
+@font-face{font-family:Sarabun;font-weight:700;font-style:normal;src:url(vendor/fonts/sarabun-latin-700-normal.woff2) format("woff2")}
+</style>
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js","postprocessing":"./vendor/postprocessing.js"}}</script>
+</head>
+<body>
+<div id="stage">
+  <canvas id="gl"></canvas>
+  <div id="hud"><div id="sponsor"><span class="head">Sponsor</span><img src="assets/sponsors/donuts.png" alt="DONUTS"><img src="assets/sponsors/kota.png" alt="KOTA"></div></div>
+  <div id="loading" role="status">紙を折っています…</div>
+  <div id="err" hidden><p></p></div>
+</div>
+<script type="module" src="js/main.js" onerror="document.getElementById('err').hidden=false;document.querySelector('#err p').textContent='読み込みに失敗しました。vendor/ のファイル（three・postprocessing・書体）が読めません。'"></script>
+<script>
+// 読み込みが止まったままのときも、真っ白にしない
+setTimeout(function () {
+  if (window.__ready || !document.getElementById('err').hidden) return;
+  document.getElementById('err').hidden = false;
+  document.querySelector('#err p').textContent = '読み込みに時間がかかっています。vendor/ のファイル（three・postprocessing・書体）が読めているか確認してください。';
+}, 20000);
+</script>
+</body>
+</html>

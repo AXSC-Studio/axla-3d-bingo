@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><title>m7b-shot</title>
+<style>html,body{margin:0;background:#000}iframe{width:1280px;height:720px;border:0;display:block}#msg{position:fixed;right:4px;top:4px;color:#0f0;font:12px monospace;background:#000a}</style></head>
+<body>
+<!-- m7b の見た目確認用。http://127.0.0.1:8765/tests/m7b-shot.html?t=0.5 （t は 0.5・2・5 など）。
+     index.html を ?ss=1&manual=1 で開き、保存した抽選 12 個の状態で C を押し、t 秒だけ進めて止める。止まった画面をブラウザのスクリーンショットで撮る。 -->
+<div id="msg">loading</div><iframe id="f" src="../index.html?ss=1&manual=1"></iframe>
+<script>
+const t = +new URLSearchParams(location.search).get('t') || 0.5, f = document.getElementById('f'), msg = document.getElementById('msg');
+localStorage.setItem('crush-bingo-paper-v1', JSON.stringify({ v: 1, order: Array.from({ length: 75 }, (_, i) => i + 1), n: 12 }));
+f.src = '../index.html?ss=1&manual=1';
+const wait = setInterval(() => {
+  const w = f.contentWindow; if (!w || !w.__ready) return; clearInterval(wait);
+  w.dispatchEvent(new w.KeyboardEvent('keydown', { bubbles: true, code: 'KeyC', key: 'c' }));
+  for (let s = 0; s < t - 1e-9; s += 1 / 30) w.__bingo.tick(1 / 30);
+  msg.textContent = 'READY t=' + t; msg.hidden = false; setTimeout(() => { msg.hidden = true; }, 1500);
+}, 200);
+</script></body></html>

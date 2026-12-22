@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><title>perf test</title>
+<style>body{margin:0;font:14px monospace;background:#fff}iframe{width:1280px;height:720px;border:0;display:block}#out div{padding:2px 8px}.PASS{color:#070}.FAIL{color:#b00}.SKIP{color:#a60}</style></head>
+<body>
+<!-- m3 実測 fps。開く：http://127.0.0.1:8765/tests/perf.html （ブラウザのペインを前面に出して開く）。結果は #summary と #out。所要は約 40 秒。
+     index.html を ?perf=1 で開く（ss は URL で指定しなければ自動）。契約（?perf=1 のときだけ window.__perf を足す）：
+       __perf.reset()  測定を捨てて数え直す
+       __perf.stats()  { frames, avgFps, p1LowFps, ss }   requestAnimationFrame の間隔から。avgFps = 1000/平均間隔、p1LowFps = 最も遅い 1% の間隔の平均から出した fps
+       __perf.ss()     今の描画の細かさ（renderer.getPixelRatio）。30 fps 未満が続くと、下限 0.5 まで自動で下げる
+     タブが非表示（document.visibilityState !== 'visible'）なら、測れないので SKIP と出す（FAIL にしない）。 -->
+<h3 id="summary">running…</h3><div id="out"></div><div id="host"></div>
+<script>
+const out = document.getElementById('out'); let failed = 0, skipped = 0;
+const add = (cls, t) => { const e = document.createElement('div'); e.className = cls; e.textContent = t; out.appendChild(e); };
+const check = (n, ok, d) => { if (!ok) failed++; add(ok ? 'PASS' : 'FAIL', (ok ? 'PASS ' : 'FAIL ') + n + (d ? '  ' + d : '')); };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+(async () => {
+  localStorage.removeItem('crush-bingo-paper-v1');
+  const f = document.createElement('iframe'); f.src = '../index.html?perf=1'; document.getElementById('host').appendChild(f);
+  const t0 = Date.now(); while (Date.now() - t0 < 120000 && !f.contentWindow.__ready) await sleep(200);
+  const w = f.contentWindow;
+  check('P1 ?perf=1 で window.__perf がある（reset・stats・ss）', !!(w.__perf && w.__perf.reset && w.__perf.stats && w.__perf.ss));
+  if (!w.__perf) { document.getElementById('summary').textContent = 'FAILED ' + failed; return; }
+  const vis = document.visibilityState === 'visible';
+  add(vis ? 'PASS' : 'SKIP', (vis ? 'INFO ' : 'SKIP ') + 'visibilityState=' + document.visibilityState + (vis ? '' : '（非表示。fps は測れないので P2〜P5 は判定しない）'));
+  const gate = (n, ok, d) => vis ? check(n, ok, d) : (skipped++, add('SKIP', 'SKIP ' + n + '  ' + d));
+  await sleep(2000);                                  // 組み立て直後の揺れを除く
+  w.__perf.reset(); await sleep(6000);
+  const idle = w.__perf.stats();
+  gate('P2 静止 6 秒：平均 ≥ 30 fps、フレーム数 ≥ 150', idle.avgFps >= 30 && idle.frames >= 150, JSON.stringify(idle));
+  gate('P3 静止：最悪 1% が ≥ 24 fps', idle.p1LowFps >= 24, 'p1Low=' + idle.p1LowFps.toFixed(1));
+  w.__perf.reset();
+  for (let i = 0; i < 3; i++) { w.dispatchEvent(new w.KeyboardEvent('keydown', { code: 'Space', key: ' ', bubbles: true, cancelable: true })); await sleep(6500); }   // m4：演出が 5〜6 秒なので 3 回 × 6.5 秒
+  const run = w.__perf.stats();
+  gate('P4 抽選 3 回（約 20 秒）：平均 ≥ 30 fps', run.avgFps >= 30, JSON.stringify(run));
+  gate('P5 抽選中：最悪 1% が ≥ 24 fps', run.p1LowFps >= 24, 'p1Low=' + run.p1LowFps.toFixed(1));
+  check('P6 描画の細かさ ss は 0.5〜2 の範囲（m4 で上限を 1 から 2 に更新）', w.__perf.ss() >= 0.5 && w.__perf.ss() <= 2, 'ss=' + w.__perf.ss());
+  add('PASS', 'INFO idle=' + JSON.stringify(idle) + ' draw=' + JSON.stringify(run));
+  document.getElementById('summary').textContent = failed ? 'FAILED ' + failed : (skipped ? 'PASSED (SKIP ' + skipped + ')' : 'ALL PASSED');
+})().catch(e => { check('P0 例外なし', false, String(e && e.stack || e)); document.getElementById('summary').textContent = 'FAILED ' + failed; });
+</script></body></html>

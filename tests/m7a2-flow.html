@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><title>m7a2-flow test</title>
+<style>body{margin:0;font:14px monospace;background:#fff}iframe{width:1280px;height:720px;border:0;display:block}#out div{padding:2px 8px}.PASS{color:#070}.FAIL{color:#b00}.INFO{color:#555}</style></head>
+<body>
+<!-- m7a2 受け入れテスト（先に書く。実装前は RED）。開く：http://127.0.0.1:8765/tests/m7a2-flow.html 。結果は #summary と #out（get_page_text で読む）。所要 2〜3 分。
+     index.html は ?ss=0.5&manual=1 で開く（時間は tick(dt) だけで進む）。座標はすべて 1280x720 上。m7a の契約（cardRect, ui.topDisc, ui.drawScreen, ui.phase, drum.screen, ui.historyStand, pick …）に加えて m7a2 の契約：
+       __bingo.ui.coinHand()   コインを持つ、ひよこの外側（画面の右側）の手。{ x, y, w, h（手の部品の画面上の外接矩形）, raised（手が上がっているか）, holding（コインを持っているか）} か、手の部品が無ければ null。
+                               コインが無い（まだ 1 回も出ていない・リセット後）ときは holding=false で raised=false（手は下りている）。
+       __bingo.santa.head()    ひよこの頭（顔）の外接矩形 { x, y, w, h }。
+       __bingo.pick(x, y)      手の部品に当たる点は 'hand'、コインは 'topdisc'（userData.pick）。
+       __bingo.snow.positions()  雪の全粒の世界座標 Float32Array（x,y,z の並び）。
+       コインの面の絵：scene の中の userData.pick === 'topdisc' のメッシュ（material[1] が面、material[0] が側面。どちらも .map に CanvasTexture）。履歴は userData.pick === 'history' の InstancedMesh（同じ構成）。ドラムの円盤は __bingo.discs。 -->
+<h3 id="summary">running…</h3><div id="out"></div>
+<div id="host"></div>
+<script>
+const out = document.getElementById('out'); let failed = 0;
+const add = (cls, t) => { const e = document.createElement('div'); e.className = cls; e.textContent = t; out.appendChild(e); };
+const check = (n, ok, d) => { if (!ok) failed++; add(ok ? 'PASS' : 'FAIL', (ok ? 'PASS ' : 'FAIL ') + n + (d ? '  ' + d : '')); };
+const info = t => add('INFO', 'INFO ' + t);
+const KEY = 'crush-bingo-paper-v1', ID = Array.from({ length: 75 }, (_, i) => i + 1);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+let frame = null;
+async function boot(saved) {
+  if (frame) frame.remove();
+  if (saved === undefined) localStorage.removeItem(KEY); else localStorage.setItem(KEY, JSON.stringify(saved));
+  frame = document.createElement('iframe'); frame.src = '../index.html?ss=0.5&manual=1'; document.getElementById('host').appendChild(frame);
+  const t0 = Date.now(); while (Date.now() - t0 < 120000 && !frame.contentWindow.__ready) await sleep(200);
+  const w = frame.contentWindow, B = w.__bingo;
+  if (B) { B.__real = { coinHand: !!B.ui.coinHand, head: !!B.santa.head, positions: !!B.snow.positions }; B.ui.coinHand ||= () => null; B.santa.head ||= () => null; B.snow.positions ||= () => new Float32Array(0); }
+  return { w, B };
+}
+const seed = n => ({ v: 1, order: ID, n });
+const key = (w, type, o) => { const e = new w.KeyboardEvent(type, { bubbles: true, cancelable: true, ...o }); w.dispatchEvent(e); return e; };
+const space = w => key(w, 'keydown', { code: 'Space', key: ' ' });
+const ticks = (B, sec, dt = 1 / 20) => { for (let t = 0; t < sec - 1e-9; t += dt) B.tick(dt); };
+const right = r => r.x + r.w, bottom = r => r.y + r.h, cx = r => r.x + r.w / 2, cy = r => r.y + r.h / 2;
+const overlap = (a, b) => !(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y);
+const inter = (a, b) => Math.max(0, Math.min(right(a), right(b)) - Math.max(a.x, b.x)) * Math.max(0, Math.min(bottom(a), bottom(b)) - Math.max(a.y, b.y));
+const domRect = (w, sel) => { const el = w.document.querySelector(sel); if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; };
+const fmt = o => JSON.stringify(o, (k, v) => typeof v === 'number' ? Math.round(v * 10) / 10 : v);
+
+// ---- 円盤の絵の測定（canvas の画素から）----
+const px = (img, x, y) => { const g = img.getContext('2d'); return g.getImageData(Math.round(x), Math.round(y), 1, 1).data; };
+const lum = (r, g, b) => { const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
+const isWhite = ([r, g, b]) => r > 215 && g > 215 && b > 205 && Math.max(r, g, b) - Math.min(r, g, b) < 40;
+// 中心 (ox, oy)・半径 rr の円の、割合 f の円周上にある「白い縞」の数。白でない部分が 2 割以上あること（白と地色の交互）
+function ringStripes(img, ox, oy, rr) {
+  let best = null;
+  for (let f = 0.78; f <= 0.98; f += 0.01) {
+    const bits = []; for (let i = 0; i < 360; i++) { const a = i / 360 * 2 * Math.PI; bits.push(isWhite(px(img, ox + Math.cos(a) * rr * f, oy + Math.sin(a) * rr * f))); }
+    let runs = 0; for (let i = 0; i < 360; i++) if (bits[i] && !bits[(i + 359) % 360]) runs++;
+    const white = bits.filter(Boolean).length / 360;
+    if (runs >= 8 && runs <= 12 && white >= 0.2 && white <= 0.8) return { runs, f: +f.toFixed(2), white };
+    if (!best || Math.abs(runs - 10) < Math.abs(best.runs - 10)) best = { runs, f: +f.toFixed(2), white };
+  }
+  return { ...best, fail: true };
+}
+// 側面の絵：横一列の白い縞の数
+function sideStripes(img) {
+  let best = null;
+  for (const yy of [0.25, 0.5, 0.75]) {
+    const bits = []; for (let i = 0; i < img.width; i++) bits.push(isWhite(px(img, i, Math.min(img.height - 1, yy * img.height))));
+    let runs = 0; for (let i = 0; i < bits.length; i++) if (bits[i] && !bits[(i + bits.length - 1) % bits.length]) runs++;
+    const white = bits.filter(Boolean).length / bits.length;
+    if (runs >= 8 && runs <= 12 && white >= 0.2 && white <= 0.8) return { runs, white };
+    best ||= { runs, white };
+  }
+  return { ...best, fail: true };
+}
+const meshOf = (w, pick) => { let m = null; w.__card.stage.scene.traverse(o => { if (o.isMesh && o.userData.pick === pick && (!m || o.visible)) m = o; }); return m; };
+
+(async () => {
+  // ================= H 手とコイン =================
+  let { w, B } = await boot(seed(12));
+  const U = B.ui;
+  check('V0 m7a2 の契約（ui.coinHand, santa.head, snow.positions）が実装されている', !!(B.__real.coinHand && B.__real.head && B.__real.positions));
+  ticks(B, 0.5);
+  let hand = U.coinHand(), td = U.topDisc(), head = B.santa.head(), drum = B.drum.screen();
+  info(`idle: hand=${fmt(hand)} coin=${fmt(td)} head=${fmt(head)}`);
+  check('K1 手がある：コインを持っていて（holding）、手は上がっている（raised）。手の部品が画面内', !!hand && hand.holding === true && hand.raised === true && hand.w > 8 && hand.h > 8 && hand.x >= 0 && right(hand) <= 1280 && hand.y >= 0 && bottom(hand) <= 720);
+  check('K2 コインの大きさ：直径 ≥ 画面の高さの 20%（144px）、画面内（上下左右に 8px 以上の余裕）、数字（n）は最後に出た数', !!td && td.w >= 144 && td.x >= 8 && right(td) <= 1280 - 8 && td.y >= 8 && bottom(td) <= 720 - 8 && td.n === B.game.drawn[B.game.drawn.length - 1], fmt(td));
+  if (hand && td) {
+    const R = td.w / 2, d = Math.hypot(cx(hand) - cx(td), cy(hand) - cy(td));
+    check('K3 握っている：手の外接矩形がコインの外接矩形と重なり（手の面積の 25% 以上がコインの上）、手の中心はコインの縁の近く（中心からの距離が半径の 0.45〜1.3 倍）', inter(hand, td) >= 0.25 * hand.w * hand.h && d >= 0.45 * R && d <= 1.3 * R, `重なり=${(inter(hand, td) / (hand.w * hand.h)).toFixed(2)} d/R=${(d / R).toFixed(2)}`);
+    const pts = [[0.5, 0.5], [0.3, 0.5], [0.7, 0.5], [0.5, 0.3], [0.5, 0.7]].map(([a, b]) => B.pick(hand.x + a * hand.w, hand.y + b * hand.h));
+    check('K4 手がコインの手前：手の矩形の中の 5 点のうち 2 点以上が \'hand\'（指が縁に重なっている）で、コインの中心は \'topdisc\'', pts.filter(p => p === 'hand').length >= 2 && B.pick(cx(td), cy(td)) === 'topdisc', pts.join());
+    check('K5 外側の手：手の中心がひよこの顔の中心より右（画面の右側）。コインは顔・ドラム・履歴の台・左の QR/スポンサーと重ならない', !!head && cx(hand) > cx(head) && !overlap(td, head) && !overlap(td, { x: drum.cx - drum.r, y: drum.cy - drum.r, w: 2 * drum.r, h: 2 * drum.r }) && (!U.historyStand() || !overlap(td, U.historyStand().rect)) && !overlap(td, domRect(w, '#qr')) && !overlap(td, domRect(w, '#sponsor')), head && `頭=${fmt(head)}`);
+    // K7 ごく小さく揺れる：コインは動くが 6px 以内、手との相対位置は変わらない
+    const xs = [], ys = [], ox = [], oy = [];
+    for (let i = 0; i < 60; i++) { B.tick(1 / 30); const c = U.topDisc(), h = U.coinHand(); if (c && h) { xs.push(cx(c)); ys.push(cy(c)); ox.push(cx(h) - cx(c)); oy.push(cy(h) - cy(c)); } }
+    const rg = a => Math.max(...a) - Math.min(...a);
+    check('K7 持っている間：コインがごく小さく揺れる（2 秒で、動きの幅が 0.3px 以上、6px 以下）。手との相対位置は 1.5px 以内（手と一緒に動く＝浮かない）', xs.length >= 55 && Math.max(rg(xs), rg(ys)) >= 0.3 && rg(xs) <= 6 && rg(ys) <= 6 && rg(ox) <= 1.5 && rg(oy) <= 1.5, `x幅=${rg(xs).toFixed(2)} y幅=${rg(ys).toFixed(2)} 相対=${rg(ox).toFixed(2)},${rg(oy).toFixed(2)}`);
+  } else { for (const id of ['K3', 'K4', 'K5', 'K7']) check(id + ' 手かコインが無い', false); }
+  check('K6 台が無い：scene に topdisc-stand が無い', !w.__card.stage.scene.getObjectByName('topdisc-stand'));
+
+  // ---- 抽選：始まると手が下り、飛んできたコインが手に収まる ----
+  space(w);
+  const log = []; let sawLow = false, raisedAtFly = null, holdScreen = null, lastFly = null, t = 0, inRise = 0;
+  while (B.game.busy && t < 9) {
+    B.tick(1 / 30); t += 1 / 30; const ph = U.phase(), h = U.coinHand();
+    if (ph === 'rise') { inRise += 1 / 30; if (inRise > 0.6 && h && h.raised === false) sawLow = true; }
+    if (ph === 'hold' && !holdScreen) holdScreen = { s: U.drawScreen(), h };
+    if (ph === 'fly') { const s = U.drawScreen(); if (s) { lastFly = s; if (s.__u === undefined) { /* 進み具合は点の数で見る */ } log.push({ s, h }); } }
+  }
+  check('K8a 次の抽選が始まったら手が下りる：rise の 0.6 秒後に raised=false（古いコインは持っていない）', sawLow);
+  check('K8b hold（出口）の間も手は下りたまま', !!holdScreen && !!holdScreen.h && holdScreen.h.raised === false);
+  const late = log.slice(Math.floor(log.length * 0.6));
+  check('K8c fly の後半（60% 以降）には手が上がり始めている（raised=true）。コインを迎える', late.length > 0 && late.some(e => e.h && e.h.raised === true), `fly 点=${log.length}`);
+  ticks(B, 0.4);
+  hand = U.coinHand(); td = U.topDisc();
+  check('K9 着いたらコインは手の中：holding=true・raised=true、握り（K3 と同じ条件）、最後の飛行の位置から 12px 以内・大きさ ±12%（ふっと瞬間移動しない）', !!hand && !!td && hand.holding && hand.raised && inter(hand, td) >= 0.25 * hand.w * hand.h && !!lastFly && Math.hypot(cx(td) - lastFly.x, cy(td) - lastFly.y) <= 12 && Math.abs(td.w / lastFly.w - 1) <= 0.12, lastFly && `fly最後=${fmt(lastFly)} コイン=${fmt(td)}`);
+
+  // ---- 取り消し・リセット ----
+  key(w, 'keydown', { code: 'Backspace', key: 'Backspace' }); ticks(B, 1.2);
+  hand = U.coinHand(); td = U.topDisc();
+  check('K10 取り消し後（12 個に戻る）：コインは前の数字を持ったまま（手は上がっている）', !!hand && !!td && hand.holding && hand.raised && td.n === B.game.drawn[B.game.drawn.length - 1] && inter(hand, td) > 0);
+  ({ w, B } = await boot(undefined)); ticks(B, 0.5);
+  hand = B.ui.coinHand();
+  check('K11 まだ 1 回も出ていない（最初の画面）：コインが無く、手は下りている（空の手が上がったままにならない）。コインの台も無い', !B.ui.topDisc() && !!hand && hand.holding === false && hand.raised === false);
+
+  // ================= C チップの流儀 =================
+  ({ w, B } = await boot(seed(12))); ticks(B, 0.3);
+  const coin = meshOf(w, 'topdisc'), hist = meshOf(w, 'history');
+  const th = m => { m.geometry.computeBoundingBox(); const b = m.geometry.boundingBox; return (b.max.z - b.min.z) / Math.max(b.max.x - b.min.x, b.max.y - b.min.y); };
+  const tc = coin ? th(coin) : 0, tHh = hist ? th(hist) : 0, tD = th(B.discs);
+  check('C1 厚み：直径に対して 12〜15%（許容 11.5〜15.5%）。出たコイン・履歴の円盤・ドラムの円盤の 3 つとも', [tc, tHh, tD].every(v => v >= 0.115 && v <= 0.155), `コイン=${tc.toFixed(3)} 履歴=${tHh.toFixed(3)} ドラム=${tD.toFixed(3)}`);
+  const faceImg = coin && coin.material[1].map && coin.material[1].map.image, sideImg = coin && coin.material[0].map && coin.material[0].map.image;
+  const fs = faceImg ? ringStripes(faceImg, faceImg.width / 2, faceImg.height / 2, faceImg.width / 2) : null;
+  check('C2 コインの面の縁：円周に白と地色の交互の縞が 8〜12 本ある（半径の 78〜98% のどこかの円周で数える）', !!fs && !fs.fail, fs && fmt(fs));
+  const ss2 = sideImg ? sideStripes(sideImg) : null;
+  check('C3 コインの側面（厚み）にも縞が見える：側面の絵（material[0].map）に白い縞が 8〜12 本', !!ss2 && !ss2.fail, ss2 && fmt(ss2));
+  const hFace = hist && hist.material[1].map && hist.material[1].map.image, hSide = hist && hist.material[0].map && hist.material[0].map.image;
+  const cell = hFace ? hFace.width / 9 : 0;
+  const hs = hFace ? ringStripes({ getContext: () => hFace.getContext('2d'), width: cell, height: cell }, cell / 2, cell / 2, cell / 2 - 1) : null;
+  check('C4 履歴の円盤とドラムの円盤（共有のアトラス）も同じ流儀：数字 1 の升の縁に縞 8〜12 本。履歴の側面にも縞', !!hs && !hs.fail && !!hSide && !sideStripes(hSide).fail, hs && fmt(hs));
+  // 色：75 升の地色（半径 0.7 以内でいちばん多い色）が、チップらしい 5 種類以上の色相に分かれる。数字のコントラスト ≥ 4.5
+  const atlas = B.discs.material[1].map.image, CELL = atlas.width / 9, g = atlas.getContext('2d'); const cls = new Set(); let okContrast = 0;
+  const hue = (r, gg, b) => { const mx = Math.max(r, gg, b), mn = Math.min(r, gg, b), d = mx - mn; if (!d) return [0, 0, mx / 255]; let h = mx === r ? ((gg - b) / d) % 6 : mx === gg ? (b - r) / d + 2 : (r - gg) / d + 4; h = (h * 60 + 360) % 360; return [h, d / mx, mx / 255]; };
+  for (let n = 0; n < 75; n++) {
+    const ox = (n % 9) * CELL, oy = Math.floor(n / 9) * CELL, im = g.getImageData(ox, oy, CELL, CELL).data, hist2 = new Map(), ps = [];
+    for (let y = 0; y < CELL; y += 2) for (let x = 0; x < CELL; x += 2) { const dx = x - CELL / 2, dy = y - CELL / 2; if (Math.hypot(dx, dy) > CELL * 0.42) continue; const i = (y * CELL + x) * 4, r = im[i], gg = im[i + 1], b = im[i + 2], k = (r >> 5) + ',' + (gg >> 5) + ',' + (b >> 5); const e = hist2.get(k) || { c: 0, r, g: gg, b }; e.c++; hist2.set(k, e); ps.push([r, gg, b]); }
+    const field = [...hist2.values()].sort((a, b) => b.c - a.c)[0], Lf = lum(field.r, field.g, field.b);
+    const dev = ps.map(p => ({ p, d: Math.abs(lum(...p) - Lf) })).sort((a, b) => b.d - a.d).slice(0, Math.max(3, Math.floor(ps.length * 0.04)));
+    const Ld = dev.reduce((s, e) => s + lum(...e.p), 0) / dev.length, cr = (Math.max(Lf, Ld) + 0.05) / (Math.min(Lf, Ld) + 0.05);
+    if (cr >= 4.5) okContrast++;
+    const [h, s, v] = hue(field.r, field.g, field.b);
+    cls.add(s < 0.22 && v > 0.8 ? 'ivory' : (h < 20 || h >= 340) && s > 0.4 ? 'red' : h >= 35 && h < 62 && s > 0.45 ? 'gold' : h >= 75 && h < 175 && s > 0.3 ? 'green' : h >= 190 && h < 260 && s > 0.3 ? 'blue' : h >= 260 && h < 340 && s > 0.25 ? 'purple' : 'other');
+  }
+  cls.delete('other');
+  check('C5 色：75 枚の地色が、赤・緑・青・金・紫・象牙のうち 5 種類以上に分かれる', cls.size >= 5, [...cls].join());
+  check('C6 数字が読める：75 枚のうち 71 枚以上で、地色と数字のコントラスト比 ≥ 4.5', okContrast >= 71, okContrast + ' / 75');
+  const fm = coin && coin.material[1];
+  check('C7 ほんのり艶：コインの面の材質の roughness が 0.3〜0.75、または clearcoat > 0。紙の質感（map）は保つ', !!fm && !!fm.map && ((fm.roughness >= 0.3 && fm.roughness <= 0.75) || fm.clearcoat > 0), fm && `roughness=${fm.roughness} clearcoat=${fm.clearcoat}`);
+
+  // ================= N 紙吹雪（雪）が動く =================
+  const proj = pos => { const cam = w.__card.stage.camera, P = cam.projectionMatrix.elements, V = cam.matrixWorldInverse.elements, pts = []; for (let i = 0; i < pos.length; i += 3) { const x = pos[i], y = pos[i + 1], z = pos[i + 2]; const vx = V[0] * x + V[4] * y + V[8] * z + V[12], vy = V[1] * x + V[5] * y + V[9] * z + V[13], vz = V[2] * x + V[6] * y + V[10] * z + V[14], vw = V[3] * x + V[7] * y + V[11] * z + V[15]; const px_ = P[0] * vx + P[4] * vy + P[8] * vz + P[12] * vw, py = P[1] * vx + P[5] * vy + P[9] * vz + P[13] * vw, pw = P[3] * vx + P[7] * vy + P[11] * vz + P[15] * vw; pts.push({ x: (px_ / pw + 1) / 2 * 1280, y: (1 - py / pw) / 2 * 720, w: pw }); } return pts; };
+  const a0 = B.snow.positions(); const p0 = proj(a0); B.tick(1 / 20); ticks(B, 0.45); const p1 = proj(B.snow.positions());
+  const dys = p0.map((p, i) => Math.abs(p1[i].y - p.y)).filter((d, i) => Math.abs(p1[i].y - p0[i].y) < 300).sort((a, b) => a - b), med = dys[dys.length >> 1] || 0;
+  const inside = p1.filter(p => p.x >= 0 && p.x <= 1280 && p.y >= 0 && p.y <= 720).length / Math.max(1, p1.length);
+  check('N1 雪が動いて見える：0.5 秒で、粒の縦の動きの中央値が 12px 以上（1280 上。約 3.3%/秒の落下）。粒の 50% 以上が画面の中', p0.length >= 100 && med >= 12 && inside >= 0.5, `中央値=${med.toFixed(1)}px 画面内=${(inside * 100).toFixed(0)}% 粒=${p0.length}`);
+  const dxs = p0.map((p, i) => Math.abs(p1[i].x - p.x)).sort((a, b) => a - b);
+  check('N2 横にもゆらぐ（ひらひら）：粒の横の動きの上位 25% が 1.5px 以上（0.5 秒）', (dxs[Math.floor(dxs.length * 0.75)] || 0) >= 1.5, ((dxs[Math.floor(dxs.length * 0.75)] || 0)).toFixed(2) + 'px');
+
+  // ================= D ドラムの円盤が減る・履歴の台座（m7a-flow の N・H を維持。ここでは再確認だけ） =================
+  check('D1 履歴の台座は残っている（history-stand が scene にある）', !!w.__card.stage.scene.getObjectByName('history-stand'));
+
+  document.getElementById('summary').textContent = failed ? 'FAILED ' + failed : 'ALL PASS';
+})().catch(e => { check('例外', false, String(e && e.stack || e).slice(0, 500)); document.getElementById('summary').textContent = 'FAILED ' + failed; });
+</script></body></html>

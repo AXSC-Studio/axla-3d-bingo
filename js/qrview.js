@@ -1,0 +1,24 @@
+// 参加者用カードの QR コード。いつも左上、本の外側（左の余白）に出す。白地に濃色で、クワイエットゾーンは 4 モジュール。URL の文字は出さない。
+import { encodeQr } from './qr.js';
+
+const CARD_URL = 'https://axsc-studio.github.io/axla-bingo-card/';
+const QUIET = 4;       // 余白（モジュール数）。規格の最小
+const PX = 8;          // 1 モジュールの画素数（整数）。画面には余白の幅いっぱいに縮めて出す
+
+export function buildQrView(hud) {
+  const el = document.createElement('div');
+  el.id = 'qr';
+  const canvas = document.createElement('canvas');
+  el.appendChild(canvas);
+  hud.appendChild(el);
+
+  const qr = encodeQr(CARD_URL), n = qr.size + 2 * QUIET;
+  canvas.width = canvas.height = n * PX;
+  const g = canvas.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, canvas.width, canvas.height);
+  g.fillStyle = '#111';
+  for (let y = 0; y < qr.size; y++) for (let x = 0; x < qr.size; x++) if (qr.modules[y][x]) g.fillRect((x + QUIET) * PX, (y + QUIET) * PX, PX, PX);
+  const info = { version: qr.version, size: qr.size, quiet: QUIET, px: PX };
+
+  return { layout: () => ({ ...info }) };
+}
