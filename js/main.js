@@ -20,7 +20,8 @@ import { updateGlows } from './glow.js';
 import { buildSnow } from './snow.js';
 import { fitSs, nextQuality, upQuality, WARMUP_FRAMES } from './quality.js';
 
-const DEER_AT = { x: -6.25, y: 0.2, k: 0.98 };   // 鹿の置き場：左手前のプレゼント（F17）のすぐ左
+const LOAD_TUNE_MS = 6000;               // 起動中の画質の調整に使う時間の上限
+const DEER_AT ={ x: -6.25, y: 0.2, k: 0.98 };   // 鹿の置き場：左手前のプレゼント（F17）のすぐ左
 const query = new URLSearchParams(location.search);
 const err = document.getElementById('err');
 
@@ -177,17 +178,21 @@ async function boot() {
   if (document.visibilityState === 'visible') for (let i = 0; i < 2; i++) await Promise.race([new Promise(r => requestAnimationFrame(r)), new Promise(r => setTimeout(r, 10000))]);
   // 重いときは、読み込み中のうちに決めておく（見ている最中に画面が止まらないように）。シェーダーのコンパイルなどで遅い最初の WARMUP_FRAMES フレームは数えず、
   // そのあとの 24 フレームの「中央値の間隔」が 30 fps 未満のときだけ、効果を軽くする（引っかかった 1 フレームでは下げない）。最大 12 回
+  // 調整に使う時間には上限を付ける（重い PC で、開くまでが 1 分以上にならないように）。残りは動き出してからの調整に任せる
   if (!fixedSs && !manual && document.visibilityState === 'visible') {
-    await new Promise(done => { let n = 0; const f = () => { tick(0.016); if (++n >= WARMUP_FRAMES) done(); else requestAnimationFrame(f); }; requestAnimationFrame(f); setTimeout(done, 8000); });
-    for (let round = 0; round < 12; round++) {
+    const until = performance.now() + LOAD_TUNE_MS;
+    await new Promise(done => { let n = 0; const f = () => { tick(0.016); if (++n >= WARMUP_FRAMES || performance.now() > until - LOAD_TUNE_MS / 2) done(); else requestAnimationFrame(f); }; requestAnimationFrame(f); setTimeout(done, LOAD_TUNE_MS / 2); });
+    for (let round = 0; round < 12 && performance.now() < until; round++) {
       const gaps = []; let t0 = 0, over = false;
       await new Promise(done => {
-        const f = now => { if (over) return; tick(0.016); if (t0) gaps.push(now - t0); t0 = now; if (gaps.length >= 24) { over = true; return done(); } requestAnimationFrame(f); };
+        const f = now => { if (over) return; tick(0.016); if (t0) gaps.push(now - t0); t0 = now; if (gaps.length >= 24 || (gaps.length >= 8 && now > until)) { over = true; return done(); } requestAnimationFrame(f); };
         requestAnimationFrame(f);
-        setTimeout(() => { over = true; done(); }, 6000);
+        setTimeout(() => { over = true; done(); }, Math.max(1500, until - performance.now()));
       });
       if (gaps.length < 8) break;
-      const fps = 1000 / gaps.sort((a, b) => a - b)[gaps.length >> 1], next = nextQuality(q, fps, fit);
+      const fps = 1000 / gaps.sort((a, b) => a - b)[gaps.length >> 1];
+      let next = q;
+      for (let k = fps < 10 ? 4 : fps < 20 ? 2 : 1; k > 0; k--) next = nextQuality(next, fps, fit);   // とても重いときは、まとめて下げる
       if (next === q) break;
       setQuality(next, 'load', fps);
       tick(0);                          // 大きさを変えるとキャンバスは一度消えるので、その場で描き直す
