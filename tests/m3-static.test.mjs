@@ -19,7 +19,7 @@ else {
   check('S1c Space・Shift+R・F・クリックに触れている', /Space|スペース/.test(t) && /Shift\s*\+\s*R/i.test(t) && /\bF\b/.test(t) && /クリック/.test(t));
 }
 
-const CARD_URL = 'https://axsc-studio.github.io/axla-bingo-card/';
+const CARD_URL = 'https://axsc-studio.github.io/axla-3d-bingo/card.html';
 // S2 外部ホストなし：index.html・style.css・js/*.js のコメント以外に http(s):// を書かない
 {
   const files = ['index.html', 'style.css', ...jsFiles().map(f => 'js/' + f)];

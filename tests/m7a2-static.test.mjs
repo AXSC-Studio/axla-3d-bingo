@@ -39,7 +39,7 @@ const rules = sel => (css.match(new RegExp('[^}]*' + sel + '[^{]*\\{[^}]*\\}', '
   const q = rules('#qr\\s*\\{'), w = +(q.match(/width:\s*([\d.]+)cqw/) || [])[1], l = +(q.match(/left:\s*([\d.]+)cqw/) || [])[1], t = +(q.match(/top:\s*([\d.]+)cqh/) || [])[1];
   check('B4a #qr の幅は 8.8〜9.6cqw（旧 12.4cqw の約 75%）', w >= 8.8 && w <= 9.6, 'width=' + w);
   check('B4b 位置は左上の余白のまま（left ≤ 3cqw・top ≤ 5cqh）', l <= 3 && t <= 5, `left=${l} top=${t}`);
-  check('B4c QR の URL は js/ にちょうど 1 回（変えない）', (all.match(/https:\/\/axsc-studio\.github\.io\/axla-bingo-card\//g) || []).length === 1);
+  check('B4c QR の URL は js/ にちょうど 1 回（変えない）', (all.match(/https:\/\/axsc-studio\.github\.io\/axla-3d-bingo\/card\.html/g) || []).length === 1);
 }
 
 // ---- B5 コインは台なし・ひよこの外側の手で持つ ----

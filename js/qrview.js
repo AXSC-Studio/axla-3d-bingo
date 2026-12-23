@@ -1,7 +1,7 @@
 // 参加者用カードの QR コード。いつも左上、本の外側（左の余白）に出す。白地に濃色で、クワイエットゾーンは 4 モジュール。URL の文字は出さない。
 import { encodeQr } from './qr.js';
 
-const CARD_URL = 'https://axsc-studio.github.io/axla-bingo-card/';
+const CARD_URL = 'https://axsc-studio.github.io/axla-3d-bingo/card.html';
 const QUIET = 4;       // 余白（モジュール数）。規格の最小
 const PX = 8;          // 1 モジュールの画素数（整数）。画面には余白の幅いっぱいに縮めて出す
 
