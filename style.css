@@ -25,7 +25,7 @@ body.idle,body.idle #gl{cursor:none}
 /* 全体表（H）：金の縁の緑のフェルト。出た数字はカジノのチップ（絵は table.js）、まだの数字は薄い輪の空き枠 */
 #table{position:absolute;left:50%;top:53%;transform:translate(-50%,-50%);width:66cqw;height:62cqh;box-sizing:border-box;padding:3cqh 2.4cqw 2cqh;display:flex;flex-direction:column;gap:1.4cqh;pointer-events:auto;
   background:radial-gradient(ellipse at 50% 30%,#1f6a45,#14452f 60%,#0c2a1b);border-radius:1.6cqh;
-  box-shadow:0 0 0 .7cqh #e7bc5a,0 0 0 1.2cqh #0c2a1b,0 0 0 1.7cqh #e7bc5a,0 2cqh 5cqh rgba(0,0,0,.6);
+  box-shadow:0 0 0 .7cqh #e7bc5a,0 0 0 1.2cqh #0c2a1b,0 0 0 1.7cqh #e7bc5a,0 2cqh 5cqh rgba(0,0,0,.6),0 0 0 100vmax rgba(0,0,0,.55);   /* 最後の影：背後を暗くする（リセットの確認と同じ濃さ） */
   font-family:"Playfair Display",serif;font-weight:900;color:#f3cf7a}
 #table .grid{flex:1;display:grid;grid-template-columns:repeat(15,1fr);grid-template-rows:repeat(5,1fr);gap:.6cqh .3cqw;align-items:center;justify-items:center}
 #table .grid span{position:relative;width:96%;aspect-ratio:1;box-sizing:border-box;display:flex;align-items:center;justify-content:center;border-radius:50%;font-size:3.2cqh;line-height:1;color:rgba(243,231,204,.3);border:.25cqh solid rgba(231,188,90,.25);background:rgba(0,0,0,.2)}
@@ -64,7 +64,7 @@ body.idle,body.idle #gl{cursor:none}
 #dummy .d-recent{left:18cqw;right:18cqw;bottom:10cqh;height:10cqh;display:flex;align-items:center;justify-content:center;gap:1cqw}
 #dummy .d-recent span{height:7cqh;font-size:3cqh}
 #dummy .d-draw{position:absolute;left:50%;transform:translateX(-50%);bottom:2cqh;font:700 3cqh system-ui,sans-serif;color:#fff;background:#f43f5e;border:0;border-radius:99cqh;padding:1.4cqh 3cqw;box-shadow:0 .8cqh 2cqh rgba(0,0,0,.3);cursor:pointer;white-space:nowrap}
-#dummy .d-table{left:12cqw;right:12cqw;top:15cqh;bottom:12cqh;padding:3cqh 2cqw;display:flex;flex-direction:column}
+#dummy .d-table{left:12cqw;right:12cqw;top:15cqh;bottom:12cqh;box-shadow:0 0 0 100vmax rgba(0,0,0,.55);padding:3cqh 2cqw;display:flex;flex-direction:column}
 #dummy .d-grid{flex:1;display:grid;grid-template-columns:repeat(15,1fr);grid-template-rows:repeat(5,1fr);place-items:center}
 #dummy .d-grid span{width:4cqw;aspect-ratio:1;border-radius:50%;display:flex;align-items:center;justify-content:center;background:#f3f4f6;color:#9ca3af;font-size:3cqh}
 #dummy .d-grid span.on{background:#4f46e5;color:#fff;font-weight:700}
