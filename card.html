@@ -16,7 +16,7 @@
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; height: 100%; background-color: var(--deep); color: var(--text); font-family: var(--body); }
-body { height: 100dvh; overflow: hidden; padding: max(10px, env(safe-area-inset-top)) 10px max(10px, env(safe-area-inset-bottom)); display: flex; justify-content: center; align-items: center; background-image: radial-gradient(120% 80% at 50% 0%, var(--moss), var(--deep) 70%), var(--fiber); }
+body { height: 100dvh; overflow: hidden; padding: max(10px, env(safe-area-inset-top)) 10px max(10px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 12px; justify-content: center; align-items: center; background-image: radial-gradient(120% 80% at 50% 0%, var(--moss), var(--deep) 70%), var(--fiber); }
 button { font: inherit; color: inherit; }
 :focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
 main { width: min(100%, 460px); display: grid; gap: 10px; padding: 12px; border: 5px solid transparent; border-radius: 22px;
@@ -33,6 +33,12 @@ h1 { flex: 1; min-width: 0; margin: 0; text-align: center; white-space: nowrap; 
 .cell.free svg { width: 56%; height: 56%; }
 /* 押したマス：赤で塗りつぶし＋白い数字。ライン成立は金の太い縁 */
 .cell:not(.free)[aria-pressed="true"] { background: var(--red); color: #fff; border-color: var(--red-dk); animation: stamp 0.25s ease-out; }
+/* 作者の表示（カードの下）。GitHub の印と名前を、この開発リポジトリへつなぐ */
+.credit { display: flex; align-items: center; gap: 8px; font-size: 14px; color: rgba(251, 247, 238, 0.72); }
+.credit a { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 4px 12px; border: 1px solid rgba(231, 188, 90, 0.55); border-radius: 999px; color: var(--gold); font-weight: 700; text-decoration: none; }
+.credit a:active { background: rgba(231, 188, 90, 0.18); }
+.credit svg { width: 16px; height: 16px; fill: currentColor; }
+#confetti { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 10; }
 @keyframes stamp { 0% { transform: scale(1.15); } 55% { transform: scale(0.92); } 100% { transform: scale(1); } }
 .cell.win, .cell.win:not(.free)[aria-pressed="true"] { border: 5px solid var(--gold); }
 .cell.free.win { border-color: #fff1b8; }
@@ -45,9 +51,13 @@ h1 { flex: 1; min-width: 0; margin: 0; text-align: center; white-space: nowrap; 
   body { padding: max(6px, env(safe-area-inset-top)) 10px max(6px, env(safe-area-inset-bottom)); }
   main { gap: 4px; padding: 6px; border-width: 4px; }
   header { padding: 2px 8px; }
-  .grid { width: min(100%, calc(100dvh - 80px)); justify-self: center; gap: 5px; }
+  .grid { width: min(100%, calc(100dvh - 118px)); justify-self: center; gap: 5px; }
   .banner { font-size: 26px; }
+  body { gap: 4px; }
+  .credit a { min-height: 26px; padding: 2px 10px; }
 }
+/* 横向きで画面がとても低いときは、カードを優先して作者の表示を隠す（上下が切れないように） */
+@media (orientation: landscape) and (max-height: 370px) { .credit { display: none; } }
 @media (prefers-reduced-motion: reduce) { .cell:not(.free)[aria-pressed="true"], .banner.on { animation: none; } }
 </style>
 </head>
@@ -61,6 +71,13 @@ h1 { flex: 1; min-width: 0; margin: 0; text-align: center; white-space: nowrap; 
   </header>
   <div class="grid" id="grid" role="group" aria-label="Bingo card"></div>
 </main>
+<footer class="credit">
+  <span>Developed by</span>
+  <a href="https://github.com/AXSC-Studio/axla-3d-bingo" target="_blank" rel="noopener" aria-label="Peaske: source code on GitHub">
+    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
+    Peaske
+  </a>
+</footer>
 
 <script>
 (function () {
@@ -126,7 +143,49 @@ h1 { flex: 1; min-width: 0; margin: 0; text-align: center; white-space: nowrap; 
   }
   function marked(i) { return i === FREE || state.marks.indexOf(i) >= 0; }
   function winLines() { return LINES.filter(function (l) { return l.every(marked); }); }
-  var lastCount = 0;
+  var lastCount = 0, ready = false;       // ready：開き直した直後は、成立済みでも紙吹雪を出さない
+
+  // BINGO の紙吹雪。動き・色・形は投影画面と同じ計画（js/confetti-plan.js）。画面の幅が狭い分は、同じ密度になるように枚数を減らす
+  var plan = null, startAt = -1, raf = 0, sky = null;
+  var loadPlan = function () { return import('./js/confetti-plan.js').then(function (m) { plan = m; }, function () {}); };
+  var planReady = loadPlan();             // 開いた時に読んでおく（BINGO の瞬間に通信を待たない）
+  function stopConfetti() { cancelAnimationFrame(raf); raf = 0; if (sky) { sky.remove(); sky = null; } }
+  function drawConfetti(now) {
+    var t = (now - startAt) / 1000;
+    if (t >= plan.DURATION) { stopConfetti(); return; }
+    var dpr = Math.min(2, window.devicePixelRatio || 1), W = sky.clientWidth, H = sky.clientHeight;
+    if (sky.width !== Math.round(W * dpr) || sky.height !== Math.round(H * dpr)) { sky.width = Math.round(W * dpr); sky.height = Math.round(H * dpr); }
+    var g = sky.getContext('2d');
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, W, H);
+    var n = Math.round(plan.COUNT * Math.min(1, (W / H) / (16 / 9))), fade = Math.min(1, (plan.DURATION - t) / 0.6);
+    for (var i = 0; i < n; i++) {
+      var p = plan.confettiAt(i, Math.max(0, t));
+      var circle = p.shape === 'circle', f = Math.max(0.12, Math.abs(p.flip));
+      var w = p.size * (H / 2) * (circle ? 1.5 : 2.2) * fade, h = w * (circle ? 1 : 0.55) * f;
+      g.save();
+      g.translate((p.x + 1) * W / 2, (1 - p.y) * H / 2);
+      g.rotate(-p.rot);
+      g.fillStyle = p.color;
+      g.beginPath();
+      if (circle) g.ellipse(0, 0, w / 2, h / 2, 0, 0, Math.PI * 2); else g.rect(-w / 2, -h / 2, w, h);
+      g.fill();
+      g.globalAlpha = 0.2 * (1 - Math.abs(p.flip)); g.fillStyle = '#000'; g.fill();   // 裏返る所は少し暗く
+      g.restore();
+    }
+    raf = requestAnimationFrame(drawConfetti);
+  }
+  function party() {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    planReady.then(function () {
+      if (!plan || !winLines().length) return;
+      stopConfetti();
+      sky = document.createElement('canvas'); sky.id = 'confetti'; sky.setAttribute('aria-hidden', 'true');
+      document.body.appendChild(sky);
+      startAt = performance.now();
+      raf = requestAnimationFrame(drawConfetti);
+    });
+  }
   function refresh() {
     var wl = winLines(), inWin = {};
     wl.forEach(function (l) { l.forEach(function (i) { inWin[i] = 1; }); });
@@ -134,6 +193,8 @@ h1 { flex: 1; min-width: 0; margin: 0; text-align: center; white-space: nowrap; 
     nLines.textContent = wl.length;
     banner.classList.toggle('on', wl.length > 0);
     if (wl.length > lastCount && navigator.vibrate) { try { navigator.vibrate([60, 40, 120]); } catch (e) {} }
+    if (ready && wl.length > lastCount) party();
+    if (!wl.length) stopConfetti();       // 押し間違いを戻したら、紙吹雪も消す
     lastCount = wl.length;
   }
   function toggle(i) {
@@ -142,6 +203,7 @@ h1 { flex: 1; min-width: 0; margin: 0; text-align: center; white-space: nowrap; 
     save(); refresh();
   }
   build();
+  ready = true;
   window.__card = { get state() { return state; }, LINES: LINES, winLines: winLines, newCard: newCard, toggle: toggle, FREE: FREE };
 })();
 </script>

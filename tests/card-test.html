@@ -65,10 +65,10 @@ const rgb = (s) => (s.match(/[\d.]+/g) || []).map(Number);
     // ---- 消す物 ----
     f = await load(390, 844); w = f.contentWindow; d = w.document; k = w.__card;
     check('D5a 入力欄・New card・ヒントの要素がない', d.querySelectorAll('input,textarea,select').length === 0 && !/New card|Tap each/.test(d.body.innerText) && d.querySelectorAll('button:not(.cell)').length === 0);
-    const vis = d.body.innerText.replace(/Christmas Bingo|BINGO!/g, '').replace(/\s+/g, '');
+    const vis = d.body.innerText.replace(d.querySelector('.credit').innerText, '').replace(/Christmas Bingo|BINGO!/g, '').replace(/\s+/g, '');
     check('D5b 見える文字は数字のみ（Christmas Bingo と BINGO! を除く）', /^[0-9]*$/.test(vis), JSON.stringify(vis));
     const R = (sel) => d.querySelector(sel).getBoundingClientRect();
-    check('D5c 通信なし：読み込んだ物は card.html と Google Fonts のみ', w.performance.getEntriesByType('resource').every((e) => /fonts\.(googleapis|gstatic)\.com/.test(e.name) || /^data:/.test(e.name)), w.performance.getEntriesByType('resource').map((e) => e.name.slice(0, 40)).join(' '));
+    check('D5c 通信なし：読み込んだ物は card.html と Google Fonts と紙吹雪の計画のみ', w.performance.getEntriesByType('resource').every((e) => /fonts\.(googleapis|gstatic)\.com|\/js\/confetti-plan\.js$/.test(e.name) || /^data:/.test(e.name)), w.performance.getEntriesByType('resource').map((e) => e.name.slice(0, 40)).join(' '));
     check('D5d 軽い：要素数 ≤ 120、canvas・video なし', d.querySelectorAll('*').length <= 120 && d.querySelectorAll('canvas,video').length === 0, d.querySelectorAll('*').length);
 
     // ---- 見た目（computed style）----

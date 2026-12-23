@@ -31,9 +31,10 @@ check('A2f window.__card の公開（state, LINES, winLines, newCard, toggle, FR
 // A3 完全に独立した 1 ファイル・通信なし
 const ext = [...html.matchAll(/(?:src|href)\s*=\s*"([^"]+)"/g)].map(m => m[1]).filter(u => !/^(#|data:)/.test(u));
 const okHosts = /^https:\/\/fonts\.(googleapis|gstatic)\.com/;
-check('A3a 外部の参照は Google Fonts のみ（<script src>・<img src>・他の CSS なし）', ext.every(u => okHosts.test(u)) && !/<script[^>]+src=/i.test(html), ext.filter(u => !okHosts.test(u)).join(' '));
+const REPO = 'https://github.com/AXSC-Studio/axla-3d-bingo';   // 作者の表示のリンク（押した時だけ開く。読み込みはしない）
+check('A3a 外部の参照は Google Fonts と作者のリポジトリへのリンクのみ（<script src>・<img src>・他の CSS なし）', ext.every(u => okHosts.test(u) || u === REPO) && !/<script[^>]+src=/i.test(html), ext.filter(u => !okHosts.test(u) && u !== REPO).join(' '));
 check('A3b CSS の url() は data: か # のみ（外部・相対ファイルなし）', [...noCss.matchAll(/url\(\s*['"]?([^'")]+)/g)].every(m => /^(data:|#)/.test(m[1])), '');
-check('A3c 通信の API がない（fetch / XMLHttpRequest / WebSocket / sendBeacon / import）', !/\bfetch\s*\(|XMLHttpRequest|WebSocket|sendBeacon|\bimport\s*\(|\bimport\s+.*from/.test(noJs));
+check('A3c 通信の API がない（fetch / XMLHttpRequest / WebSocket / sendBeacon / import。紙吹雪の計画の読み込みだけは可）', !/\bfetch\s*\(|XMLHttpRequest|WebSocket|sendBeacon|\bimport\s*\(|\bimport\s+.*from/.test(noJs.replaceAll("import('./js/confetti-plan.js')", '')));
 check('A3d サイズ ≤ 80 KB（画像は data URI で小さく）', Buffer.byteLength(html) <= 80 * 1024, Buffer.byteLength(html) + ' bytes');
 const uris = [...html.matchAll(/data:image\/[a-z+]+;(?:base64,|utf8,|charset)[^"')]*/gi)].map(m => m[0].length);
 check('A3e 埋め込み画像（data URI）は 1 つ ≤ 30 KB', uris.every(n => n <= 30 * 1024), uris.join(','));
@@ -52,7 +53,7 @@ check('A4j viewport メタに width=device-width と viewport-fit=cover があ�
 
 // A5 画面の文字は数字のみ（「Christmas Bingo」と「BINGO!」を除く）
 {
-  const vis = body.replace(/<svg[\s\S]*?<\/svg>/g, '').replace(/<[^>]+>/g, ' ').replace(/Christmas Bingo|BINGO!/g, '').replace(/\s+/g, '');
+  const vis = body.replace(/<footer class="credit">[\s\S]*?<\/footer>/, '').replace(/<svg[\s\S]*?<\/svg>/g, '').replace(/<[^>]+>/g, ' ').replace(/Christmas Bingo|BINGO!/g, '').replace(/\s+/g, '');
   check('A5a HTML に見える文字が数字だけ（lines などの英字ラベルなし）', /^[0-9]*$/.test(vis), JSON.stringify(vis));
   const setText = [...noJs.matchAll(/textContent\s*=\s*['"]([^'"]+)['"]/g)].map(m => m[1]).filter(s => /[A-Za-z]/.test(s));
   check('A5b JS が英字の文言を表示しない（aria-label は可）', setText.length === 0, setText.join(','));
