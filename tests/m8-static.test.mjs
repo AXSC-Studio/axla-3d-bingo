@@ -67,7 +67,7 @@ const nonEmpty = t => t.split('\n').filter(l => l.trim());
   const s = existsSync(p) ? readFileSync(p, 'utf8') : '';
   check('S2 1 行目は #!/bin/bash（sh・zsh でも可）。bash -n で構文エラーなし', /^#!\/bin\/(ba|z)?sh\b/.test(s) && (() => { try { execFileSync('bash', ['-n', p]); return true; } catch { return false; } })());
   check('S3 自分のあるフォルダへ cd（cd "$(dirname "$0")"）', /cd\s+"\$\(dirname\s+"\$0"\)"/.test(s));
-  check('S4 python3 -m http.server 8765 --bind 127.0.0.1 をバックグラウンド（&）で起動', /python3\s+-m\s+http\.server\s+(8765|\$PORT|\$\{PORT\})\s+--bind\s+127\.0\.0\.1[^\n]*&/.test(s) && (/PORT=8765/.test(s) || /http\.server\s+8765/.test(s)));
+  check('S4 127.0.0.1:8765 のサーバーを、控えを残させない指定（no-store）でバックグラウンド（&）起動', /http\.server/.test(s) && /\("127\.0\.0\.1", int\(sys\.argv\[1\]\)\)/.test(s) && /"Cache-Control", "no-store"/.test(s) && /\$PORT >\/dev\/null 2>&1 &/.test(s) && /PORT=8765/.test(s));
   check('S5 すでに 8765 が使われていれば、それを使う（lsof か nc で調べ、起動をスキップ）', /lsof|nc\s+-z/.test(s));
   check('S6 少し待ってから open http://127.0.0.1:8765/index.html', /sleep\s+[\d.]+/.test(s) && /open\s+"?http:\/\/127\.0\.0\.1:(8765|\$PORT|\$\{PORT\})\/index\.html"?/.test(s) && s.search(/sleep/) < s.search(/\bopen\s/));
   check('S7 終了時にサーバーを止める：trap（EXIT・INT・TERM）と kill', /trap\s+['"][^'"]*kill[^'"]*['"]\s+[A-Z ]*(EXIT|INT|TERM)/.test(s));

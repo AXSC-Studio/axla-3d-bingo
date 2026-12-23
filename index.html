@@ -22,11 +22,19 @@
 </div>
 <script type="module" src="js/main.js" onerror="document.getElementById('err').hidden=false;document.querySelector('#err p').textContent='読み込みに失敗しました。vendor/ のファイル（three・postprocessing・書体）が読めません。'"></script>
 <script>
+// 起動できなかった理由を画面に出す（古い控えの混ざりなどは、黙って止まるので）
+function bootError(text) {
+  document.getElementById('loading').hidden = true;
+  document.getElementById('err').hidden = false;
+  document.querySelector('#err p').textContent = text + '\n\n⌘ + Shift + R（強制再読み込み）を押してください。';
+}
+window.addEventListener('error', function (e) {
+  if (!window.__ready && e.message) bootError('読み込みに失敗しました：' + e.message);
+});
 // 読み込みが止まったままのときも、真っ白にしない
 setTimeout(function () {
   if (window.__ready || !document.getElementById('err').hidden) return;
-  document.getElementById('err').hidden = false;
-  document.querySelector('#err p').textContent = '読み込みに時間がかかっています。vendor/ のファイル（three・postprocessing・書体）が読めているか確認してください。';
+  bootError('読み込みに時間がかかっています。');
 }, 20000);
 </script>
 </body>
