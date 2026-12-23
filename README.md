@@ -1,6 +1,6 @@
 # axla-3d-bingo — Christmas Bingo
 
-[English](#english) ・ [日本語](#日本語) ・ [中文](#中文) ｜ Card: https://axsc-studio.github.io/axla-bingo-card/
+[English](#english) ・ [日本語](#日本語) ・ [中文](#中文) ｜ Card: https://axsc-studio.github.io/axla-3d-bingo/card.html
 
 ## English
 

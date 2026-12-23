@@ -64,7 +64,7 @@ const MAXI = 10;
   check('Q2 大きさ（m7a2：旧の約 75%）：幅は画面の 8.8〜9.6%（1280 上で 113〜123px）、正方形、余白に収まる。クワイエットゾーン 4 モジュールを含み、白地', !!qrBox && !!card && qrBox.w >= 0.088 * 1280 && qrBox.w <= 0.096 * 1280 && Math.abs(qrBox.w - qrBox.h) <= 1 && B.qr.layout().quiet === 4);
   { const cv = w.document.querySelector('#qr canvas'); let white = false; if (cv) { const g = cv.getContext('2d'), p = g.getImageData(1, 1, 1, 1).data; white = p[0] > 245 && p[1] > 245 && p[2] > 245; } check('Q2b canvas の隅（クワイエットゾーン）が白', white); }
   const hudText = w.document.getElementById('hud').innerText + ' ' + w.document.body.innerText;
-  check('Q3 URL の文字が画面（DOM）に出ていない（http・github・axla-bingo-card がない）', !/https?:|github|axla-bingo-card/i.test(hudText) && !w.document.querySelector('#qr .url'));
+  check('Q3 URL の文字が画面（DOM）に出ていない（http・github・axla-3d-bingo がない）', !/https?:|github|axla-3d-bingo/i.test(hudText) && !w.document.querySelector('#qr .url'));
   { const n0 = w.document.querySelectorAll('#hud *').length, v0 = JSON.stringify(rectOf(w, '#qr canvas')); qKey(w); ticks(B, 0.2); qKey(w); ticks(B, 0.2);
     check('Q4 Q キーは何もしない：2 回押しても #qr の位置は同じで見えたまま、DOM の数も同じ', JSON.stringify(rectOf(w, '#qr canvas')) === v0 && w.document.querySelectorAll('#hud *').length === n0 && !!rectOf(w, '#qr canvas')); }
 

@@ -22,7 +22,7 @@ check('A2a ui.js に KeyQ がない（Q キーの処理を消した）', !/KeyQ/
 check('A2b ui.js・main.js に qr.isOpen / qr.toggle / flow.qr / qr.close の残りがない（Q 用の配線を消した）', !/\bqr\.(isOpen|toggle|open|close)\b|flow\.qr/.test(js['ui.js'] + js['main.js']));
 check('A2c qrview.js に open / close / toggle / isOpen / URL の文字ラベル（.url・textContent = CARD_URL）がない', !/\b(open|close|toggle|isOpen)\s*[(:]/.test(js['qrview.js']) && !/className\s*=\s*['"]url['"]|textContent\s*=\s*CARD_URL/.test(js['qrview.js']));
 check('A2d style.css に #qr の中央寄せ（translate(-50%,-50%)・74cqh）と .url の規則が残っていない', !/#qr[^{]*\{[^}]*(translate\(\s*-50%|74cqh)/.test(css) && !/#qr\s+\.url/.test(css));
-check('A2e URL は js/ にちょうど 1 回（qrview.js）。画面に出す文字としては使わない（textContent / innerText / fillText に CARD_URL を渡さない）', (all.match(/https:\/\/axsc-studio\.github\.io\/axla-bingo-card\//g) || []).length === 1 && !/(textContent|innerText|innerHTML|fillText)[^;\n]*CARD_URL/.test(all));
+check('A2e URL は js/ にちょうど 1 回（qrview.js）。画面に出す文字としては使わない（textContent / innerText / fillText に CARD_URL を渡さない）', (all.match(/https:\/\/axsc-studio\.github\.io\/axla-3d-bingo\/card\.html/g) || []).length === 1 && !/(textContent|innerText|innerHTML|fillText)[^;\n]*CARD_URL/.test(all));
 check('A2f 抽選中・全体表が開いている間も QR は消えない：ui.js の start() に qr の条件がない', !/qr/.test((js['ui.js'].match(/function start\(\)[\s\S]*?\n  \}/) || [''])[0]));
 
 // ---- 3. スポンサー ----

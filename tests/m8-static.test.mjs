@@ -102,7 +102,7 @@ else {
   const t = rd('README.md'), L = t.split('\n');
   check('D1 README.md は 60 行以内（全行）', L.length <= 60, L.length + ' 行');
   check('D2 旧 3D 町の記述が無い（町・街・壊れ・紙芝居・Step B・lab.html・3D風景・C3・index.v1.4）', !/町|街|壊れ|紙芝居|Step B|lab\.html|3D\s?風景|\bC3\b|index\.v1\.4/.test(t));
-  check('D3 いまの姿：「Christmas Bingo」「紙」「ホスト」（index.html）「スマホ」（card.html）と、公開先 URL（https://axsc-studio.github.io/axla-bingo-card/）', /Christmas Bingo/.test(t) && /紙/.test(t) && /ホスト/.test(t) && /index\.html/.test(t) && /スマホ/.test(t) && /card\.html/.test(t) && t.includes('https://axsc-studio.github.io/axla-bingo-card/'));
+  check('D3 いまの姿：「Christmas Bingo」「紙」「ホスト」（index.html）「スマホ」（card.html）と、公開先 URL（https://axsc-studio.github.io/axla-3d-bingo/card.html）', /Christmas Bingo/.test(t) && /紙/.test(t) && /ホスト/.test(t) && /index\.html/.test(t) && /スマホ/.test(t) && /card\.html/.test(t) && t.includes('https://axsc-studio.github.io/axla-3d-bingo/card.html'));
   check('D4 操作は OPERATION.md を参照（操作の細部は README に書かない：Shift+R・Backspace の説明が無い）', /OPERATION\.md/.test(t) && !/Backspace|Shift\s*\+\s*R/.test(t));
   const op5 = rd('OPERATION.md');   // ダミーモードの部品は OPERATION.md に書く（README.md は固定）
   const miss5 = jsFiles.filter(f => !(t.includes(f) || op5.includes('js/' + f) || (/^art-/.test(f) && /art-\*\.js/.test(t))));

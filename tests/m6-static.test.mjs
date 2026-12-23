@@ -11,7 +11,7 @@ const has = p => existsSync(join(base, p));
 const strip = s => s.replace(/\/\*[\s\S]*?\*\//g, '').split('\n').map(l => l.replace(/(^|\s)\/\/.*$/, '')).join('\n');
 let failed = 0;
 const check = (n, ok, d) => { console.log((ok ? 'PASS ' : 'FAIL ') + n + (d ? '  ' + d : '')); if (!ok) failed++; };
-const URL_ = 'https://axsc-studio.github.io/axla-bingo-card/';
+const URL_ = 'https://axsc-studio.github.io/axla-3d-bingo/card.html';
 const jsAll = readdirSync(join(base, 'js')).filter(f => f.endsWith('.js'));
 
 // F1 新しいファイルがある
@@ -26,7 +26,7 @@ check('F2d vendor/ に QR のライブラリを足していない（qr・zxing�
 
 // F3 URL は 1 か所だけ（js/ 全体で 1 回）。末尾は /
 {
-  const hits = jsAll.map(f => [f, (strip(rd('js/' + f)).match(/https:\/\/axsc-studio\.github\.io\/axla-bingo-card\//g) || []).length]).filter(x => x[1]);
+  const hits = jsAll.map(f => [f, (strip(rd('js/' + f)).match(/https:\/\/axsc-studio\.github\.io\/axla-3d-bingo\/card\.html/g) || []).length]).filter(x => x[1]);
   check('F3 参加者用カードの URL が js/ に正確に 1 回だけある（' + URL_ + '）', hits.length === 1 && hits[0][1] === 1, JSON.stringify(hits));
   check('F3b URL を書く場所は qrview.js（または main.js・ui.js）で、qr.js・sound.js には書かない', hits.length === 1 && !/^(qr|sound)\.js$/.test(hits[0][0]), hits.map(h => h[0]).join());
 }
