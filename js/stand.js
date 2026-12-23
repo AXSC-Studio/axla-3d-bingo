@@ -5,7 +5,7 @@ import { paperMaterial, colorTexture } from './paper.js';
 import { toScreen } from './billboard.js';
 
 const GOLD = '#e7bc5a', GOLD_L = '#f3cf7a', GOLD_D = '#9a6c25';
-export const GREEN = '#14452f', RED = '#8e1b24';       // 台の厚紙の色（履歴は緑、右の円盤は赤）
+export const RED = '#8e1b24';       // 台の厚紙の色（抽選機の台座と同じ赤。緑の床の上で同化しないように）
 
 // 手前の面の絵：厚紙の地に、金の細い線と、溝ごとの小さな飾り
 function frontTexture(paper, w, h, slots, pitch) {

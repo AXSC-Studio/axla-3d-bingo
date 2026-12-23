@@ -3,7 +3,7 @@
 import { THREE, easeOutBack, easeInOut, clamp } from './lib.js';
 import { discMesh, setDiscNumber, discDigitBox, CHIP } from './drum.js';
 import { groundAt, pxPerUnit, circleRect, boundsOf, toScreen } from './billboard.js';
-import { buildStand, standCorners, seatHeight, GREEN } from './stand.js';
+import { buildStand, standCorners, seatHeight, RED } from './stand.js';
 
 const MAX = 10;
 const AT = { x: 640, y: 704 };              // 台の手前の下の縁の中央（画面の点。1280×720 上。床に置く）
@@ -18,7 +18,7 @@ export function buildHistory(scene, camera) {
   const FLOOR_Y = 0.12;
   const { point, dist } = groundAt(camera, AT.x, AT.y, FLOOR_Y);
   const unit = pxPerUnit(camera, dist), RD = RADIUS_PX / unit, STEP = PITCH_PX / unit, T = RD * 2 * CHIP.thick;
-  const stand = buildStand({ name: 'history-stand', paper: GREEN, slots: MAX, pitch: STEP, height: HEIGHT_PX / unit, depth: DEPTH_PX / unit, slotW: T * 1.9, pad: 14 / unit });
+  const stand = buildStand({ name: 'history-stand', paper: RED, slots: MAX, pitch: STEP, height: HEIGHT_PX / unit, depth: DEPTH_PX / unit, slotW: T * 1.9, pad: 14 / unit });
   const root = stand.group;
   root.position.copy(point).add(new THREE.Vector3(0, stand.height, -stand.depth / 2));
   scene.add(root);

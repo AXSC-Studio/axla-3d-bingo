@@ -282,6 +282,59 @@ function moon(layer) {
   const g = put(layer, disc, { id: 'B01', x: 4.35, y: 3.595, lv: 0 });
   g.add(at(halo(4.2, 4.2, '#f3d98a', 0.14), 0, 1.2, -0.03));
   g.scale.set(MOON_K, MOON_K, 1);
+  return moonFlight(g);
+}
+
+// 月の上を、そりに乗ったサンタの影が 10 秒に 1 回横切る。月の円の中だけに描く（外へはみ出さない）
+const FLIGHT_EVERY = 10, FLIGHT_LEN = 4.2;
+function moonFlight(parent) {
+  const S = 256, cv = mkCanvas(S, S), c = cv.getContext('2d');
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2.36, 2.36), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, fog: false }));
+  mesh.position.set(0, 1.2, 0.045);
+  mesh.visible = false;
+  parent.add(mesh);
+  const dot = (x, y, rx, ry = rx, a = 0) => { c.beginPath(); c.ellipse(x, y, rx, ry, a, 0, Math.PI * 2); c.fill(); };
+  const path = (pts, width) => { c.lineWidth = width; c.beginPath(); pts.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y))); c.stroke(); };
+  // 右向きのトナカイ。swing：脚の振り（-1〜1）
+  const deer = (x, y, swing) => {
+    dot(x, y, 17, 8);
+    path([[x + 10, y - 2], [x + 20, y - 15]], 7);
+    dot(x + 23, y - 17, 7, 5, 0.3);
+    path([[x + 19, y - 21], [x + 15, y - 32], [x + 9, y - 34]], 2.4);
+    path([[x + 16, y - 28], [x + 22, y - 34]], 2.4);
+    path([[x + 10, y + 4], [x + 17 + swing * 8, y + 13], [x + 16 + swing * 13, y + 22]], 3.4);
+    path([[x - 11, y + 4], [x - 17 - swing * 8, y + 13], [x - 17 - swing * 13, y + 22]], 3.4);
+    path([[x - 16, y - 3], [x - 21, y - 8]], 3);
+  };
+  return t => {
+    const u = (t % FLIGHT_EVERY) / FLIGHT_LEN;
+    mesh.visible = u < 1;
+    if (u >= 1) return;
+    c.clearRect(0, 0, S, S);
+    c.save();
+    c.beginPath(); c.arc(S / 2, S / 2, S / 2 - 3, 0, Math.PI * 2); c.clip();
+    c.fillStyle = c.strokeStyle = 'rgba(58,36,14,.86)';
+    c.lineCap = c.lineJoin = 'round';
+    c.translate(-90 + u * (S + 210), S * 0.52 - 30 * Math.sin(Math.PI * u) + 3 * Math.sin(t * 9));
+    c.rotate(-0.06);
+    // そり（左）と、乗っているサンタ、後ろの袋
+    c.beginPath(); c.moveTo(-86, -12); c.quadraticCurveTo(-76, 16, -48, 16); c.lineTo(-24, 16); c.quadraticCurveTo(-8, 12, -10, -8); c.quadraticCurveTo(-24, 4, -46, 0); c.quadraticCurveTo(-70, -2, -86, -12); c.fill();
+    path([[-82, 24], [-20, 26], [-6, 20], [-6, 12]], 3);
+    path([[-66, 14], [-68, 24]], 3); path([[-32, 16], [-32, 25]], 3);
+    dot(-68, -16, 14, 13);                                  // 袋
+    dot(-41, -9, 11, 13); dot(-37, -26, 7.5);               // 体と頭
+    c.beginPath(); c.moveTo(-45, -29); c.quadraticCurveTo(-48, -45, -62, -37); c.quadraticCurveTo(-48, -36, -31, -30); c.fill();   // 帽子
+    dot(-63, -36, 4);
+    path([[-36, -12], [-20, -8]], 5);                       // 手綱を持つ腕
+    path([[-20, -8], [18, 0], [62, -4]], 1.6);              // 手綱
+    const sw = Math.sin(t * 11);
+    deer(20, 2, sw);
+    deer(68, -6, -sw);
+    c.restore();
+    tex.needsUpdate = true;
+  };
 }
 
 // 雪山。peaks = 頂上（論理座標）。outline の上に雪の紙を重ねる
@@ -325,13 +378,14 @@ function mountain(layer, id, x, w, h, lv, outline, peaks, seed) {
 }
 
 function buildBack(layer) {
-  moon(layer);
+  const flight = moon(layer);
   mountain(layer, 'B02', -2.95, 5.3, 2.4, 1,
     [[0, 240], [0, 128], [34, 66], [58, 44], [102, 8], [150, 76], [196, 118], [250, 88], [312, 40], [366, 112], [404, 146], [456, 118], [500, 170], [530, 204], [530, 240]],
     [[102, 8, 1.05], [312, 40, 0.95], [456, 118, 0.55], [34, 66, 0.4]], 21);
   mountain(layer, 'B03', 2.9, 5.4, 2.2, 2,
     [[0, 220], [0, 188], [72, 96], [118, 132], [150, 142], [206, 92], [262, 36], [318, 104], [350, 126], [396, 70], [440, 8], [482, 40], [512, 90], [540, 128], [540, 220]],
     [[440, 8, 1.0], [262, 36, 0.95], [72, 96, 0.6]], 22);
+  return flight;
 }
 
 /* ================= back: 題字の看板 ================= */
@@ -1522,7 +1576,7 @@ export function buildScenery(popup) {
 
   buildWall(popup.backWall);
 
-  buildBack(back);
+  const moonFly = buildBack(back);
   // 題字の看板の一式は奥の壁（表紙の内側）に貼る。そりが上る空を空ける（版1.3）
   const onWall = (y, z) => { const g = new THREE.Group(); g.position.set(0, y, z); popup.backWall.add(g); return g; };
   sign(onWall(0.21, 0.14));
@@ -1561,6 +1615,6 @@ export function buildScenery(popup) {
       marks(s.p);
       extras.place(s.p);
     },
-    update: extras.twinkle,
+    update: t => { extras.twinkle(t); moonFly(t); },
   };
 }
