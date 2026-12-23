@@ -190,6 +190,7 @@ async function boot() {
       const fps = 1000 / gaps.sort((a, b) => a - b)[gaps.length >> 1], next = nextQuality(q, fps, fit);
       if (next === q) break;
       setQuality(next, 'load', fps);
+      tick(0);                          // 大きさを変えるとキャンバスは一度消えるので、その場で描き直す
     }
   }
   window.__ready = true;
@@ -215,23 +216,26 @@ async function boot() {
         log: () => ssLog,
       };
     }
+    let dropped = false;                 // 本番の描画中に一度でも下げたら、もう上げない（上げ下げの往復＝ちらつきを防ぐ）
     const frame = now => {
       requestAnimationFrame(frame);      // 先に予約する。描画で例外が 1 回出ても、次のコマは回り続ける
       const gap = now - last;
-      tick(Math.min(0.25, gap / 1000));
       last = now;
       gaps.push(gap); if (gaps.length > 20000) gaps.shift();
-      // 2 秒の平均が 30 fps 未満なら効果を軽くし（軽くしきったら ss を下げ）、55 fps 以上の余裕があれば ss・効果を戻す。非表示のタブでは測らない
+      // 2 秒の平均が 30 fps 未満なら効果を軽くし（軽くしきったら ss を下げ）、55 fps 以上の余裕があれば ss・効果を戻す（一度下げた後は戻さない）。非表示のタブでは測らない
       // 一度きりの引っかかり（再描画の準備など）は、重さの証拠にしない。0.25 秒を超える間隔があった窓は捨てる
+      // 画質の変更は、必ず描く前に行う（大きさを変えるとキャンバスが消えるので、描いた後だと 1 コマ黒くなる）
       if (gap > 250) since = count = 0;
       else if (!fixedSs && document.visibilityState === 'visible') {
         since += gap; count++;
         if (since >= 2000) {
-          const fps = count * 1000 / since, down = nextQuality(q, fps, fit), next = down !== q ? down : upQuality(q, fps, fit);
+          const fps = count * 1000 / since, down = nextQuality(q, fps, fit), next = down !== q ? down : dropped ? q : upQuality(q, fps, fit);
+          if (down !== q) dropped = true;
           if (next !== q) setQuality(next, 'live', fps);
           since = count = 0;
         }
       } else since = count = 0;
+      tick(Math.min(0.25, gap / 1000));
     };
     requestAnimationFrame(frame);
   }
