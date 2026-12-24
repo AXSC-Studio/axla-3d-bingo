@@ -23,7 +23,7 @@ let frame = null;
 async function boot(saved) {
   if (frame) frame.remove();
   if (saved === undefined) localStorage.removeItem(KEY); else localStorage.setItem(KEY, JSON.stringify(saved));
-  frame = document.createElement('iframe'); frame.src = '../index.html?ss=0.5&manual=1'; document.getElementById('host').appendChild(frame);
+  frame = document.createElement('iframe'); frame.src = '../index.html?ss=0.5&manual=1&sponsor=sapporo2026'; document.getElementById('host').appendChild(frame);
   const t0 = Date.now(); while (Date.now() - t0 < 120000 && !frame.contentWindow.__ready) await sleep(200);
   const w = frame.contentWindow, B = w.__bingo;
   if (B) { B.__real = { coinHand: !!B.ui.coinHand, head: !!B.santa.head, positions: !!B.snow.positions }; B.ui.coinHand ||= () => null; B.santa.head ||= () => null; B.snow.positions ||= () => new Float32Array(0); }

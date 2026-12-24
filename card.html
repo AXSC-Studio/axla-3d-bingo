@@ -81,7 +81,9 @@ h1 { flex: 1; min-width: 0; margin: 0; text-align: center; white-space: nowrap; 
 
 <script>
 (function () {
-  var KEY = 'crush-bingo-card-v1';
+  // 回の番号は主催画面の QR（card.html?g=…）に載る。番号が違えば別のカードになる（前の会の印は持ち越さない）
+  var G = (new URLSearchParams(location.search).get('g') || '').replace(/[^a-z0-9]/gi, '').slice(0, 12);
+  var KEY = 'crush-bingo-card-v1' + (G ? ':' + G : '');
   var FREE = 12;
   var LINES = [];
   for (var r = 0; r < 5; r++) LINES.push([0, 1, 2, 3, 4].map(function (c) { return r * 5 + c; }));
@@ -124,9 +126,11 @@ h1 { flex: 1; min-width: 0; margin: 0; text-align: center; white-space: nowrap; 
     if (Array.isArray(m)) m.forEach(function (v) { if (Number.isInteger(v) && v >= 0 && v <= 24 && v !== FREE && out.indexOf(v) < 0) out.push(v); });
     return out;
   }
-  if (!state || !validNums(state.nums)) state = { nums: newCard(), marks: [] };
-  else state.marks = cleanMarks(state.marks);
+  var stale = !!state && !G && Date.now() - state.t > 864e5;   // 番号なしで開いたときは、24 時間たったカードを作り直す
+  if (!state || stale || !validNums(state.nums)) state = { nums: newCard(), marks: [], t: Date.now() };
+  else { state.marks = cleanMarks(state.marks); if (!state.t) state.t = Date.now(); }
   function save() { store.set(KEY, JSON.stringify(state)); }
+  save();   // 作った時点で保存する（押す前に読み直しても、同じ番号のまま）
 
   var nLines = document.getElementById('nLines'), grid = document.getElementById('grid'), banner = document.getElementById('banner');
   var cells = [];

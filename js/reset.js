@@ -47,3 +47,28 @@ export function buildReset(hud, onRun) {
     key(e) { if (e.code === 'Escape' || e.key === 'Escape') close(); },
   };
 }
+
+// 開いたときに前の抽選が残っていたら、続けるか新しく始めるかを聞く（次の会が前の続きから始まらないように）。ふだんの選択は「続きから」
+export function buildResume(hud, onNew) {
+  const el = document.createElement('div');
+  el.id = 'resume'; el.hidden = true;
+  const msg = document.createElement('p');
+  const row = document.createElement('div');
+  row.className = 'row';
+  const keep = document.createElement('button'), fresh = document.createElement('button');
+  keep.id = 'resume-keep'; keep.type = 'button'; keep.className = 'go'; keep.textContent = '続きから';
+  fresh.id = 'resume-new'; fresh.type = 'button'; fresh.textContent = '新しく始める（記録を消す）';
+  row.append(fresh, keep);
+  el.append(msg, row);
+  hud.appendChild(el);
+
+  const close = () => { el.hidden = true; keep.blur(); fresh.blur(); };
+  keep.addEventListener('click', close);
+  fresh.addEventListener('click', () => { close(); onNew(); });
+
+  return {
+    isOpen: () => !el.hidden,
+    open(count) { msg.textContent = `前の抽選が残っています（出た数字 ${count} 個）`; el.hidden = false; keep.focus(); },
+    key(e) { if (e.code === 'Escape' || e.key === 'Escape') close(); },
+  };
+}

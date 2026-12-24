@@ -26,12 +26,21 @@ HTML・CSS・JavaScript（ES Modules、ビルドなし）と three.js で作っ�
 
 **启动：** 双击 `start.command`，或在本文件夹运行 `python3 -m http.server 8765 --bind 127.0.0.1` 后打开 http://127.0.0.1:8765/index.html 。操作方法见 `OPERATION.md`。
 
+## Play ・ 遊び方 ・ 玩法
+
+No install ・ インストール不要 ・ 无需安装
+
+1. Host ・ 主催 ・ 主持：open https://axsc-studio.github.io/axla-3d-bingo/ on a laptop ・ PC（キーボード必須）で開く ・ 用带键盘的电脑打开。
+2. **F** = full screen ・ 全画面 ・ 全屏。Guests scan the QR ・ 参加者は QR を読む ・ 参加者扫码。
+3. **Space** = draw ・ 抽選 ・ 抽号。**H** = drawn numbers（check a BINGO ・ BINGO の確認 ・ 核对中奖）。
+4. Undo and new round: see `OPERATION.md` ・ 取り消しと次の回は `OPERATION.md` ・ 撤销与下一轮见 `OPERATION.md`。On a new round, guests scan the QR again ・ 次の回は参加者が QR を読み直す ・ 下一轮请参加者重新扫码。
+
 ## Structure ・ 構成 ・ 结构
 
 | Path | Role ・ 役割 ・ 作用 |
 |---|---|
 | `js/main.js`, `stage.js`, `popup.js`, `time.js`, `quality.js` | Setup ・ 組み立て ・ 初始化 |
-| `js/game.js`, `order.js`, `save.js`, `ui.js`, `reset.js` | Draw logic ・ 抽選 ・ 抽号逻辑 |
+| `js/game.js`, `order.js`, `save.js`, `round.js`, `ui.js`, `reset.js` | Draw logic ・ 抽選 ・ 抽号逻辑 |
 | `js/drum.js`, `disc-physics.js` | Drum ・ ドラム ・ 转盘 |
 | `js/topdisc.js`, `history.js`, `stand.js`, `table.js`, `debug.js` | Numbers ・ 数字の表示 ・ 号码显示 |
 | `js/santa.js`, `deer.js`, `cheer.js`, `snow.js`, `confetti.js`, `confetti-plan.js` | Characters ・ 登場物 ・ 角色特效 |
@@ -42,3 +51,5 @@ HTML・CSS・JavaScript（ES Modules、ビルドなし）と three.js で作っ�
 **Tests:** `node tests/m8-static.test.mjs` (each `tests/*.test.mjs`, no browser). `tests/*.html` run in a browser with the local server.
 
 **Credits:** [three.js](https://github.com/mrdoob/three.js) (MIT), [postprocessing](https://github.com/pmndrs/postprocessing) (Zlib), Playfair Display and Sarabun fonts (SIL OFL 1.1). Sponsor logos belong to their owners.
+
+**Origin ・ 由来 ・ 来源:** the paper-craft look and parts of the code come from [axla-holiday-card](https://github.com/AXSC-Studio/axla-holiday-card), which was inspired by, and partly derived from, [Felix Rieseberg](https://github.com/felixrieseberg)'s Signable E-Card. Not affiliated with or endorsed by the original author. No license is granted to reuse the code ・ コードの再利用は許可していません ・ 代码未授权再利用。

@@ -7,15 +7,15 @@ html,body{margin:0;height:100%;background:#060f0a;overflow:hidden}
 #loading{pointer-events:none}
 #err p{max-width:36em;margin:0;white-space:pre-line}
 /* リセットの確認（Shift+R）：全体表と同じ、金の縁の緑の紙。背後は暗くする */
-#reset,#todummy{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:50cqw;box-sizing:border-box;padding:4cqh 3cqw 3.4cqh;display:flex;flex-direction:column;align-items:center;gap:2.4cqh;pointer-events:auto;z-index:5;
+#reset,#todummy,#resume{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:50cqw;box-sizing:border-box;padding:4cqh 3cqw 3.4cqh;display:flex;flex-direction:column;align-items:center;gap:2.4cqh;pointer-events:auto;z-index:5;
   background:radial-gradient(ellipse at 50% 30%,#1f6a45,#14452f 60%,#0c2a1b);border-radius:1.6cqh;
   box-shadow:0 0 0 .7cqh #e7bc5a,0 0 0 1.2cqh #0c2a1b,0 0 0 1.7cqh #e7bc5a,0 2cqh 5cqh rgba(0,0,0,.6),0 0 0 100vmax rgba(0,0,0,.55);
   font-family:"Sarabun","Hiragino Sans",sans-serif;font-weight:700;color:#f3cf7a;text-align:center}
-#reset-msg p,#todummy p{margin:0;font-size:3.4cqh;line-height:1.5}
+#reset-msg p,#todummy p,#resume p{margin:0;font-size:3.4cqh;line-height:1.5}
 #reset-input{width:70%;box-sizing:border-box;padding:1.2cqh 1.4cqw;font:inherit;font-size:4cqh;text-align:center;color:#fff0bd;background:rgba(0,0,0,.35);border:.35cqh solid #e7bc5a;border-radius:1cqh;outline:none}
-:is(#reset,#todummy) .row{display:flex;gap:2cqw}
-:is(#reset,#todummy) button{font:inherit;font-size:3.4cqh;padding:1.2cqh 2.6cqw;border-radius:1cqh;border:.35cqh solid #e7bc5a;color:#f3cf7a;background:rgba(0,0,0,.3);cursor:pointer}
-#reset #reset-run,#todummy .go{color:#6d1420;background:linear-gradient(#fff0bd,#f1c869 60%,#d19a3a)}
+:is(#reset,#todummy,#resume) .row{display:flex;gap:2cqw}
+:is(#reset,#todummy,#resume) button{font:inherit;font-size:3.4cqh;padding:1.2cqh 2.6cqw;border-radius:1cqh;border:.35cqh solid #e7bc5a;color:#f3cf7a;background:rgba(0,0,0,.3);cursor:pointer}
+#reset #reset-run,#todummy .go,#resume .go{color:#6d1420;background:linear-gradient(#fff0bd,#f1c869 60%,#d19a3a)}
 #reset #reset-run:disabled{color:#7d8a80;background:#2f4a3a;border-color:#5b6f60;cursor:default}
 
 body.idle,body.idle #gl{cursor:none}

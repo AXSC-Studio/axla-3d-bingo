@@ -1,7 +1,7 @@
 // 抽選の流れ（入力・演出・保存の復元）。時間は tick(dt) の dt だけで進む。
 // 演出：rise（回転が加速し、円盤が出口へ近づく。ひよこの手が下りて、前のコインは消える）→ hold（出口で止まって揺れる）→ fly（ひよこの手へ飛ぶ。手が上がって迎える）。
 import { createGame } from './game.js';
-import { buildReset } from './reset.js';
+import { buildReset, buildResume } from './reset.js';
 import { smooth } from './lib.js';
 import { buildTable } from './table.js';
 import { buildDebug } from './debug.js';
@@ -13,7 +13,7 @@ const EJECT_AT = 1.2;                      // 円盤を出口へ動かし始め�
 const RISE = 2.9, HOLD = 1.3, FLY = 0.85;  // 各段階の秒数（速さ 1x）。合計 5.05 秒
 const LOWER = 0.6;                         // 手が下りる秒数（rise の最初）。前のコインはその間に小さくなって消える
 
-export function createUi({ storage, world, drum, topdisc, history, santa, confetti, target, hud, sound }) {
+export function createUi({ storage, world, drum, topdisc, history, santa, confetti, target, hud, sound, askResume, onReset }) {
   const game = createGame({ storage });
   let spin = BASE_SPIN, speed = 1;
   let celebrating = false;                 // お祝い（C）の間：紙吹雪が舞い、ひよこが万歳する。BGM は下げる
@@ -41,7 +41,7 @@ export function createUi({ storage, world, drum, topdisc, history, santa, confet
   restore();
 
   function start() {
-    if (table.isOpen() || resetUi.isOpen() || dummy.asking() || dummy.active()) return;    // 全体表・確認が開いている間と、ダミー中は抽選しない
+    if (table.isOpen() || resetUi.isOpen() || resume.isOpen() || dummy.asking() || dummy.active()) return;    // 全体表・確認が開いている間と、ダミー中は抽選しない
     const n = game.draw();
     if (n === null) return;
     topdisc.prepare(n);
@@ -69,6 +69,7 @@ export function createUi({ storage, world, drum, topdisc, history, santa, confet
   function reset() {
     run = null;
     game.reset();
+    onReset?.();                             // 新しい回：QR の番号を変える（参加者が読み直すとカードが新しくなる）
     if (!quiet()) sound.reset();
     topdisc.cancel();
     if (!celebrating) sound.duck(false);
@@ -90,7 +91,9 @@ export function createUi({ storage, world, drum, topdisc, history, santa, confet
 
   const muteToggle = () => { sound.toggleMute(); debug.showMute(sound.isMuted()); };
   const dummy = buildDummy(hud, { game, storage, sound, leave: () => { table.close(); restore(); }, mute: muteToggle });
-  const askReset = () => { if (!dummy.active() && !dummy.asking()) resetUi.open(game.drawn.length); };   // ダミー中は開かない（誤消去を防ぐ）
+  const resume = buildResume(hud, reset);
+  if (askResume && game.drawn.length && !dummy.active()) resume.open(game.drawn.length);
+  const askReset = () => { if (!dummy.active() && !dummy.asking() && !resume.isOpen()) resetUi.open(game.drawn.length); };   // ダミー中は開かない（誤消去を防ぐ）
 
   const debug = buildDebug(hud, {
     p1: start,
@@ -149,6 +152,7 @@ export function createUi({ storage, world, drum, topdisc, history, santa, confet
   const plain = e => !(e.ctrlKey || e.metaKey || e.altKey || e.shiftKey);
   const onKey = e => {
     sound.unlock();                        // 最初のキー・クリックで AudioContext を作る（ブラウザの自動再生の制限）
+    if (resume.isOpen()) { resume.key(e); return; }     // 開いた直後の確認の間は、抽選などのキー操作をしない
     if (resetUi.isOpen()) { resetUi.key(e); return; }   // リセットの確認が開いている間は、Esc 以外のキー操作をすべて無効（入力欄の文字入力は止めない）
     if (dummy.asking()) { e.preventDefault(); dummy.askKey(e); return; }
     if (dummy.active()) { dummy.key(e); return; }

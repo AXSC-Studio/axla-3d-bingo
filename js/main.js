@@ -16,6 +16,7 @@ import { createSound } from './sound.js';
 import { THREE, CARD } from './lib.js';
 import { boundsOf } from './billboard.js';
 import { buildQrView } from './qrview.js';
+import { getRound, newRound } from './round.js';
 import { updateGlows } from './glow.js';
 import { buildSnow } from './snow.js';
 import { fitSs, nextQuality, upQuality, WARMUP_FRAMES } from './quality.js';
@@ -67,11 +68,13 @@ async function boot() {
   const topdisc = buildTopDisc(stage.scene, stage.camera, santa.hand);
   const history = buildHistory(stage.scene, stage.camera);
 
-  const qr = buildQrView(document.getElementById('hud'));
+  // スポンサー欄はふだん出さない。協賛のある会だけ ?sponsor=sapporo2026 を付けて開く
+  document.getElementById('sponsor').hidden = query.get('sponsor') !== 'sapporo2026';
+  const qr = buildQrView(document.getElementById('hud'), getRound(window.localStorage));
   const render = () => stage.render(state);
   const sound = createSound();
   const confetti = buildConfetti(stage.scene, stage.camera);
-  const flow = createUi({ sound, confetti, storage: window.localStorage, world: drum.world, drum, topdisc, history, santa, target: canvas, hud: document.getElementById('hud') });
+  const flow = createUi({ sound, confetti, storage: window.localStorage, world: drum.world, drum, topdisc, history, santa, target: canvas, hud: document.getElementById('hud'), askResume: !manual, onReset: () => qr.set(newRound(window.localStorage)) });
   let clock = 0;
   const tick = dt => {
     clock += dt;

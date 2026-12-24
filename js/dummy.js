@@ -30,10 +30,12 @@ export function buildDummy(hud, { game, storage, sound, leave, mute }) {
   screen.id = 'dummy'; screen.hidden = true;
   const side = make(screen, 'div', 'card d-side');
   const qrBox = make(side, 'canvas', 'd-qr');
-  make(side, 'div', 'd-label', 'Sponsor');
-  for (const [src, alt] of [['donuts', 'DONUTS'], ['kota', 'KOTA']]) {
-    const img = make(make(side, 'div', 'd-logo'), 'img');
-    img.src = `assets/sponsors/${src}.png`; img.alt = alt;
+  if (!hud.querySelector('#sponsor')?.hidden) {       // スポンサー欄は、本物の画面で出している会だけ
+    make(side, 'div', 'd-label', 'Sponsor');
+    for (const [src, alt] of [['donuts', 'DONUTS'], ['kota', 'KOTA']]) {
+      const img = make(make(side, 'div', 'd-logo'), 'img');
+      img.src = `assets/sponsors/${src}.png`; img.alt = alt;
+    }
   }
   make(screen, 'h1', '', '🎄 Christmas Bingo 🎄');
   make(screen, 'div', 'd-moon', '🌙');
