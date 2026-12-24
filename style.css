@@ -16,6 +16,7 @@ html,body{margin:0;height:100%;background:#060f0a;overflow:hidden}
 :is(#reset,#todummy,#resume) .row{display:flex;gap:2cqw}
 :is(#reset,#todummy,#resume) button{font:inherit;font-size:3.4cqh;padding:1.2cqh 2.6cqw;border-radius:1cqh;border:.35cqh solid #e7bc5a;color:#f3cf7a;background:rgba(0,0,0,.3);cursor:pointer}
 #reset #reset-run,#todummy .go,#resume .go{color:#6d1420;background:linear-gradient(#fff0bd,#f1c869 60%,#d19a3a)}
+#resume button{white-space:nowrap}
 #reset #reset-run:disabled{color:#7d8a80;background:#2f4a3a;border-color:#5b6f60;cursor:default}
 
 body.idle,body.idle #gl{cursor:none}
