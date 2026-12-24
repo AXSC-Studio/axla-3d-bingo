@@ -33,7 +33,29 @@ No install ・ インストール不要 ・ 无需安装
 1. Host ・ 主催 ・ 主持：open https://axsc-studio.github.io/axla-3d-bingo/ on a laptop ・ PC（キーボード必須）で開く ・ 用带键盘的电脑打开。
 2. **F** = full screen ・ 全画面 ・ 全屏。Guests scan the QR ・ 参加者は QR を読む ・ 参加者扫码。
 3. **Space** = draw ・ 抽選 ・ 抽号。**H** = drawn numbers（check a BINGO ・ BINGO の確認 ・ 核对中奖）。
-4. Undo and new round: see `OPERATION.md` ・ 取り消しと次の回は `OPERATION.md` ・ 撤销与下一轮见 `OPERATION.md`。On a new round, guests scan the QR again ・ 次の回は参加者が QR を読み直す ・ 下一轮请参加者重新扫码。
+4. New round ・ 次の回 ・ 下一轮：guests scan the QR again ・ 参加者が QR を読み直す ・ 参加者重新扫码。
+
+## Controls ・ 操作コマンド ・ 操作指令
+
+| Key ・ キー ・ 按键 | Action ・ 動き ・ 作用 |
+|---|---|
+| `Space`, click ・ クリック ・ 点击 | Draw ・ 抽選 ・ 抽号 |
+| `Backspace` | Undo the last draw ・ 直前の抽選を取り消す ・ 撤销上一次 |
+| `H`（`Esc` closes ・ 閉じる ・ 关闭） | Drawn numbers, no drawing while open ・ 出た数字の一覧（開いている間は抽選しない） ・ 已抽号码（打开时不能抽号） |
+| `C` | Confetti ・ 紙吹雪でお祝い ・ 彩纸庆祝 |
+| `B` | Music on/off ・ BGM オン／オフ ・ 背景音乐开关 |
+| `M` | Mute all ・ すべてミュート ・ 全部静音 |
+| `F` | Full screen ・ 全画面 ・ 全屏 |
+| `Shift+R` | Start over, type 「リセット」 to confirm ・ 最初から（「リセット」と入力） ・ 重新开始（输入「リセット」） |
+| `D` | Debug panel, changes the draw record ・ デバッグ用（記録が変わるので本番では使わない） ・ 调试面板（正式场合勿用） |
+| `Shift+D` → 「はい」 | Hidden dummy mode ・ 隠しのダミーモード ・ 隐藏的伪装模式 |
+| `Shift+R`（dummy mode ・ ダミー中 ・ 伪装模式中） | Sleigh reveal back to the real screen, record kept ・ そりの演出で本物に戻る（記録は残る） ・ 雪橇演出回到真画面（记录保留） |
+
+- Dummy mode ・ ダミー中 ・ 伪装模式中：`Space`, click, `Backspace`, `H`, `Esc`, `M`, `F`, `Shift+R` work ・ 使える ・ 可用。`C`, `B`, `D` do not ・ 効かない ・ 无效。
+- Debug buttons ・ デバッグのボタン ・ 调试按钮：+1・+10（add ・ 增加）・30 個・75 個（set count ・ 设为指定个数）・取り消し（undo ・ 撤销）・リセット（reset ・ 重置）・速さ（fast-forward ・ 快进）・全体表（number list ・ 号码表）・効果音（sound ・ 音效）・お祝い（confetti ・ 庆祝）・BGM（music ・ 背景音乐）。
+- Dialogs ・ 確認画面 ・ 确认窗口：`Esc` or 「キャンセル」 cancels ・ やめる ・ 取消。Reset ・ リセット ・ 重置：type 「リセット」, then `Enter` or 「実行」 ・ 入力して実行 ・ 输入后执行。
+- Reopen with a record ・ 記録がある状態で開き直すと ・ 有记录时重新打开：「続きから」(continue ・ 继续，`Enter` / `Space` / `Esc`) or 「新しく始める」(erases the record at once ・ すぐに記録を消す ・ 立即清除记录)。
+- Phone card ・ スマホのカード ・ 手机卡片：tap a number to mark, tap again to unmark ・ タップで印、もう一度で外す ・ 点击标记，再点取消。Five in a row = BINGO ・ 一列そろうと BINGO ・ 连成一线即 BINGO。
 
 ## Structure ・ 構成 ・ 结构
 

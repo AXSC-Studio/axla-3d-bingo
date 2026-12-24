@@ -100,10 +100,10 @@ else {
 // ---- D README.md ----
 {
   const t = rd('README.md'), L = t.split('\n');
-  check('D1 README.md は 60 行以内（全行）', L.length <= 60, L.length + ' 行');
+  check('D1 README.md は 80 行以内（全行）', L.length <= 80, L.length + ' 行');
   check('D2 旧 3D 町の記述が無い（町・街・壊れ・紙芝居・Step B・lab.html・3D風景・C3・index.v1.4）', !/町|街|壊れ|紙芝居|Step B|lab\.html|3D\s?風景|\bC3\b|index\.v1\.4/.test(t));
   check('D3 いまの姿：「Christmas Bingo」「紙」「ホスト」（index.html）「スマホ」（card.html）と、公開先 URL（https://axsc-studio.github.io/axla-3d-bingo/card.html）', /Christmas Bingo/.test(t) && /紙/.test(t) && /ホスト/.test(t) && /index\.html/.test(t) && /スマホ/.test(t) && /card\.html/.test(t) && t.includes('https://axsc-studio.github.io/axla-3d-bingo/card.html'));
-  check('D4 操作は OPERATION.md を参照（操作の細部は README に書かない：Shift+R・Backspace の説明が無い）', /OPERATION\.md/.test(t) && !/Backspace|Shift\s*\+\s*R/.test(t));
+  check('D4 操作コマンドの一覧が README にある（詳しくは OPERATION.md）', /OPERATION\.md/.test(t) && ['Space', 'Backspace', 'Esc', 'Shift+R', 'Shift+D', '`H`', '`C`', '`B`', '`M`', '`F`', '`D`'].every(k => t.includes(k)));
   const op5 = rd('OPERATION.md');   // ダミーモードの部品は OPERATION.md に書く（README.md は固定）
   const miss5 = jsFiles.filter(f => !(t.includes(f) || op5.includes('js/' + f) || (/^art-/.test(f) && /art-\*\.js/.test(t))));
   check('D5 js/ の全ファイルに触れている（ファイル名か、art-*.js のようなまとめ書き）', miss5.length === 0, miss5.join(','));
